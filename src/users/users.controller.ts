@@ -1,4 +1,11 @@
-import { Body, Controller, Patch, Post, Request, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Patch,
+  Post,
+  Request,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -23,7 +30,9 @@ export class UsersController {
   @Post('administration')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.Admin)
-  @ApiOperation({ summary: 'Create an administration center account (admin only)' })
+  @ApiOperation({
+    summary: 'Create an administration center account (admin only)',
+  })
   @ApiResponse({ status: 201, description: 'Administration account created' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
   @ApiResponse({ status: 409, description: 'Email already in use' })
@@ -37,7 +46,10 @@ export class UsersController {
   @ApiOperation({ summary: 'Update own user profile' })
   @ApiResponse({ status: 200, description: 'Profile updated' })
   @ApiResponse({ status: 403, description: 'Forbidden — user role required' })
-  updateProfile(@Request() req: { user: { id: string } }, @Body() dto: UpdateProfileDto) {
+  updateProfile(
+    @Request() req: { user: { id: string } },
+    @Body() dto: UpdateProfileDto,
+  ) {
     return this.usersService.updateProfile(req.user.id, dto);
   }
 
@@ -46,8 +58,14 @@ export class UsersController {
   @Roles(Role.Administration, Role.Admin)
   @ApiOperation({ summary: 'Update administration center profile' })
   @ApiResponse({ status: 200, description: 'Administration profile updated' })
-  @ApiResponse({ status: 403, description: 'Forbidden — administration or admin role required' })
-  updateAdministrationProfile(@Request() req: { user: { id: string } }, @Body() dto: UpdateAdministrationProfileDto) {
+  @ApiResponse({
+    status: 403,
+    description: 'Forbidden — administration or admin role required',
+  })
+  updateAdministrationProfile(
+    @Request() req: { user: { id: string } },
+    @Body() dto: UpdateAdministrationProfileDto,
+  ) {
     return this.usersService.updateAdministrationProfile(req.user.id, dto);
   }
 }

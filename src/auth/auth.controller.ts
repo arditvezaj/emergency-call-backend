@@ -1,4 +1,12 @@
-import { Body, Controller, Get, HttpCode, Post, UseGuards, Request } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Post,
+  UseGuards,
+  Request,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -27,7 +35,10 @@ export class AuthController {
   @Post('login')
   @HttpCode(200)
   @ApiOperation({ summary: 'Login and receive access + refresh tokens' })
-  @ApiResponse({ status: 200, description: 'Returns access_token, refresh_token and user profile' })
+  @ApiResponse({
+    status: 200,
+    description: 'Returns access_token, refresh_token and user profile',
+  })
   @ApiResponse({ status: 401, description: 'Invalid credentials' })
   login(@Body() loginDto: LoginDto) {
     return this.authService.login(loginDto);
@@ -36,7 +47,10 @@ export class AuthController {
   @Post('refresh')
   @HttpCode(200)
   @ApiOperation({ summary: 'Exchange a refresh token for a new token pair' })
-  @ApiResponse({ status: 200, description: 'Returns new access_token and refresh_token' })
+  @ApiResponse({
+    status: 200,
+    description: 'Returns new access_token and refresh_token',
+  })
   @ApiResponse({ status: 401, description: 'Invalid or expired refresh token' })
   refresh(@Body() dto: RefreshTokenDto) {
     return this.authService.refresh(dto);

@@ -1,4 +1,8 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { SupabaseService } from '../supabase/supabase.service';
 import { Role } from '../common/enums/role.enum';
@@ -42,14 +46,33 @@ export interface User {
 }
 
 const PUBLIC_FIELDS = [
-  'id', 'email', 'role', 'createdAt',
+  'id',
+  'email',
+  'role',
+  'createdAt',
   // user fields
-  'fullName', 'phoneNumber', 'dateOfBirth', 'height', 'weight',
-  'photoUri', 'bloodType', 'allergies', 'conditions', 'medications',
+  'fullName',
+  'phoneNumber',
+  'dateOfBirth',
+  'height',
+  'weight',
+  'photoUri',
+  'bloodType',
+  'allergies',
+  'conditions',
+  'medications',
   // administration fields
-  'centerName', 'centerType', 'locationAddress', 'latitude', 'longitude',
-  'emergencyPhoneNumber', 'operatingHours', 'coverageArea', 'description',
-  'logoUri', 'isActive',
+  'centerName',
+  'centerType',
+  'locationAddress',
+  'latitude',
+  'longitude',
+  'emergencyPhoneNumber',
+  'operatingHours',
+  'coverageArea',
+  'description',
+  'logoUri',
+  'isActive',
 ].join(', ');
 
 @Injectable()
@@ -91,7 +114,9 @@ export class UsersService {
     return data as unknown as Omit<User, 'password'>;
   }
 
-  async createAdministration(dto: CreateAdministrationDto): Promise<Omit<User, 'password'>> {
+  async createAdministration(
+    dto: CreateAdministrationDto,
+  ): Promise<Omit<User, 'password'>> {
     const client = this.supabaseService.getClient();
 
     const { data: existing } = await client
@@ -135,7 +160,10 @@ export class UsersService {
     return data as unknown as Omit<User, 'password'>;
   }
 
-  async updateProfile(id: string, dto: UpdateProfileDto): Promise<Omit<User, 'password'>> {
+  async updateProfile(
+    id: string,
+    dto: UpdateProfileDto,
+  ): Promise<Omit<User, 'password'>> {
     const client = this.supabaseService.getClient();
 
     const updates: Partial<Record<string, unknown>> = { ...dto };

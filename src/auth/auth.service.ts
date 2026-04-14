@@ -47,7 +47,10 @@ export class AuthService {
     }
 
     if (new Date(stored.expires_at) < new Date()) {
-      await client.from('refresh_tokens').delete().eq('token', dto.refresh_token);
+      await client
+        .from('refresh_tokens')
+        .delete()
+        .eq('token', dto.refresh_token);
       throw new UnauthorizedException('Refresh token expired');
     }
 

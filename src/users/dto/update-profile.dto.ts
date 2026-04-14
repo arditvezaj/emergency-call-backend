@@ -62,7 +62,10 @@ export class UpdateProfileDto {
   @IsString({ each: true })
   allergies?: string[];
 
-  @ApiPropertyOptional({ example: ['diabetes', 'hypertension'], type: [String] })
+  @ApiPropertyOptional({
+    example: ['diabetes', 'hypertension'],
+    type: [String],
+  })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })

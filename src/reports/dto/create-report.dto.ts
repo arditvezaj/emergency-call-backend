@@ -1,5 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsNumber, IsOptional, IsUUID, IsEnum } from 'class-validator';
+import {
+  IsString,
+  IsNumber,
+  IsOptional,
+  IsUUID,
+  IsEnum,
+} from 'class-validator';
 
 export enum ReportStatus {
   Active = 'Active',
@@ -28,7 +34,9 @@ export class CreateReportDto {
   @IsString()
   locationAddress: string;
 
-  @ApiProperty({ example: 'Large fire on the second floor of a residential building.' })
+  @ApiProperty({
+    example: 'Large fire on the second floor of a residential building.',
+  })
   @IsString()
   details: string;
 

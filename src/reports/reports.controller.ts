@@ -1,4 +1,11 @@
-import { Controller, Get, Post, Body, HttpCode, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Post,
+  Body,
+  HttpCode,
+  HttpStatus,
+} from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { ReportsService } from './reports.service';
 import { CreateReportDto } from './dto/create-report.dto';
@@ -19,10 +26,14 @@ export class ReportsController {
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Create a new emergency report' })
-  @ApiResponse({ status: 201, description: 'Emergency report dispatched successfully' })
+  @ApiResponse({
+    status: 201,
+    description: 'Emergency report dispatched successfully',
+  })
   @ApiResponse({ status: 400, description: 'Validation error' })
   async createReport(@Body() createReportDto: CreateReportDto) {
-    const report = await this.reportsService.createEmergencyReport(createReportDto);
+    const report =
+      await this.reportsService.createEmergencyReport(createReportDto);
     return {
       success: true,
       message: 'Emergency report dispatched successfully',

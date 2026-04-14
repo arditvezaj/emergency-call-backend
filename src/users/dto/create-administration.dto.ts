@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsEnum, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
+import {
+  IsEmail,
+  IsEnum,
+  IsNumber,
+  IsOptional,
+  IsString,
+  MinLength,
+} from 'class-validator';
 import { CenterType } from '../../common/enums/center-type.enum';
 
 export class CreateAdministrationDto {
@@ -51,7 +58,9 @@ export class CreateAdministrationDto {
   @IsString()
   coverageArea?: string;
 
-  @ApiPropertyOptional({ example: 'Primary fire response unit for the city center.' })
+  @ApiPropertyOptional({
+    example: 'Primary fire response unit for the city center.',
+  })
   @IsOptional()
   @IsString()
   description?: string;
