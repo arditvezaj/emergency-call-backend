@@ -4,22 +4,22 @@ import { IsDateString, IsEmail, IsString, MinLength } from 'class-validator';
 export class CreateUserDto {
   @ApiProperty({ example: 'John Doe' })
   @IsString()
-  fullName: string;
+  fullName!: string;
 
   @ApiProperty({ example: 'john@example.com' })
   @IsEmail()
-  email: string;
+  email!: string;
 
   @ApiProperty({ example: '+1234567890' })
   @IsString()
-  phoneNumber: string;
+  phoneNumber!: string;
 
   @ApiProperty({ example: '1990-05-15' })
   @IsDateString()
-  dateOfBirth: string;
+  dateOfBirth!: string;
 
   @ApiProperty({ example: 'secret123', minLength: 6 })
   @IsString()
   @MinLength(6)
-  password: string;
+  password!: string;
 }

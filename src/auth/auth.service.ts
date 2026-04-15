@@ -88,7 +88,7 @@ export class AuthService {
     return {
       access_token: accessToken,
       refresh_token: refreshToken,
-      expires_in: 15 * 60, // seconds
+      expires_in: 60 * 60, // seconds
       user,
     };
   }

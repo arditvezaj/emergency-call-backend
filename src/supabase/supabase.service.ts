@@ -5,7 +5,7 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 @Injectable()
 export class SupabaseService implements OnModuleInit {
-  private supabase: SupabaseClient;
+  private supabase!: SupabaseClient;
 
   constructor(private configService: ConfigService) {}
 
@@ -19,8 +19,16 @@ export class SupabaseService implements OnModuleInit {
       throw new Error('Supabase URL and Key must be provided in .env');
     }
 
-    // Initialize the client with the Service Role Key for backend admin access
-    this.supabase = createClient(supabaseUrl, supabaseKey);
+    // Initialize the client with the Service Role Key for backend admin access.
+    // auth options are required for server-side use so the client never
+    // overrides the service_role JWT with a user session, which would cause
+    // Row Level Security to be enforced and block all queries.
+    this.supabase = createClient(supabaseUrl, supabaseKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    });
   }
 
   // Expose the client to be used by other services

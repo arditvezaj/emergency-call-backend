@@ -12,36 +12,36 @@ import { CenterType } from '../../common/enums/center-type.enum';
 export class CreateAdministrationDto {
   @ApiProperty({ example: 'admin@cityfire.com' })
   @IsEmail()
-  email: string;
+  email!: string;
 
   @ApiProperty({ example: 'secret123', minLength: 6 })
   @IsString()
   @MinLength(6)
-  password: string;
+  password!: string;
 
   @ApiProperty({ example: 'City Fire Station No. 1' })
   @IsString()
-  centerName: string;
+  centerName!: string;
 
   @ApiProperty({ enum: CenterType, example: CenterType.Fire })
   @IsEnum(CenterType)
-  centerType: CenterType;
+  centerType!: CenterType;
 
   @ApiProperty({ example: '123 Main St, Springfield' })
   @IsString()
-  locationAddress: string;
+  locationAddress!: string;
 
   @ApiProperty({ example: 41.3275 })
   @IsNumber()
-  latitude: number;
+  latitude!: number;
 
   @ApiProperty({ example: 19.8187 })
   @IsNumber()
-  longitude: number;
+  longitude!: number;
 
   @ApiProperty({ example: '+355691234567' })
   @IsString()
-  phoneNumber: string;
+  phoneNumber!: string;
 
   @ApiPropertyOptional({ example: '112' })
   @IsOptional()

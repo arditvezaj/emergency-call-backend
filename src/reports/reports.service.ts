@@ -1,4 +1,3 @@
-// src/reports/reports.service.ts
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
 import { CreateReportDto, ReportStatus } from './dto/create-report.dto';
@@ -6,6 +5,23 @@ import { CreateReportDto, ReportStatus } from './dto/create-report.dto';
 @Injectable()
 export class ReportsService {
   constructor(private readonly supabaseService: SupabaseService) {}
+
+  async getReportsByUser(userId: string) {
+    const supabase = this.supabaseService.getClient();
+
+    const { data, error } = await supabase
+      .from('reports')
+      .select('*')
+      .eq('userId', userId)
+      .order('createdAt', { ascending: false });
+
+    if (error) {
+      console.error('Supabase Fetch Error:', error);
+      throw new InternalServerErrorException('Failed to fetch user reports');
+    }
+
+    return data;
+  }
 
   async getAllReports() {
     const supabase = this.supabaseService.getClient();
@@ -23,14 +39,14 @@ export class ReportsService {
     return data;
   }
 
-  async createEmergencyReport(createReportDto: CreateReportDto) {
+  async createEmergencyReport(userId: string, createReportDto: CreateReportDto) {
     const supabase = this.supabaseService.getClient();
 
     const { data, error } = await supabase
       .from('reports')
       .insert([
         {
-          userId: createReportDto.userId,
+          userId,
           emergencyType: createReportDto.emergencyType,
           latitude: createReportDto.latitude,
           longitude: createReportDto.longitude,
@@ -44,9 +60,7 @@ export class ReportsService {
 
     if (error) {
       console.error('Supabase Insert Error:', error);
-      throw new InternalServerErrorException(
-        'Failed to create emergency report',
-      );
+      throw new InternalServerErrorException('Failed to create emergency report');
     }
 
     return data;
