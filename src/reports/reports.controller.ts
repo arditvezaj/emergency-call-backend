@@ -2,21 +2,30 @@ import {
   Controller,
   Get,
   Post,
+  Patch,
+  Delete,
   Body,
   HttpCode,
   HttpStatus,
+  Param,
   Request,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
 import { ReportsService } from './reports.service';
 import { CreateReportDto } from './dto/create-report.dto';
+import { UpdateReportDto } from './dto/update-report.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../auth/guards/roles.guard';
+import { Roles } from '../auth/decorators/roles.decorator';
+import { Role } from '../common/enums/role.enum';
 import { User } from '../users/users.service';
 
 @ApiTags('Reports')
@@ -25,11 +34,25 @@ export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get all emergency reports' })
-  @ApiResponse({ status: 200, description: 'Returns list of all reports' })
-  async getReports() {
-    const reports = await this.reportsService.getAllReports();
-    return { success: true, data: reports };
+  @ApiOperation({ summary: 'Get all emergency reports with pagination and filters' })
+  @ApiResponse({ status: 200, description: 'Returns paginated list of reports and total count' })
+  @ApiQuery({ name: 'page', required: false, example: 1 })
+  @ApiQuery({ name: 'limit', required: false, example: 10 })
+  @ApiQuery({ name: 'status', required: false, enum: ['Active', 'Resolved'] })
+  @ApiQuery({ name: 'emergencyType', required: false, example: 'Fire' })
+  async getReports(
+    @Query('page') page = '1',
+    @Query('limit') limit = '10',
+    @Query('status') status?: string,
+    @Query('emergencyType') emergencyType?: string,
+  ) {
+    const result = await this.reportsService.getAllReports({
+      page: Number(page),
+      limit: Number(limit),
+      status,
+      emergencyType,
+    });
+    return { success: true, ...result };
   }
 
   @Get('my')
@@ -67,5 +90,33 @@ export class ReportsController {
       message: 'Emergency report dispatched successfully',
       data: report,
     };
+  }
+
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.Administration, Role.Admin)
+  @ApiBearerAuth('access-token')
+  @ApiOperation({ summary: 'Update report status and/or add a note' })
+  @ApiResponse({ status: 200, description: 'Report updated' })
+  @ApiResponse({ status: 404, description: 'Report not found' })
+  async updateReport(
+    @Param('id') id: string,
+    @Body() dto: UpdateReportDto,
+  ) {
+    const report = await this.reportsService.updateReport(id, dto);
+    return { success: true, data: report };
+  }
+
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.Admin)
+  @ApiBearerAuth('access-token')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Delete a report (admin only)' })
+  @ApiResponse({ status: 200, description: 'Report deleted' })
+  @ApiResponse({ status: 404, description: 'Report not found' })
+  async deleteReport(@Param('id') id: string) {
+    await this.reportsService.deleteReport(id);
+    return { success: true, message: 'Report deleted successfully' };
   }
 }

@@ -1,10 +1,20 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  NotFoundException,
+} from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { CreateReportDto, ReportStatus } from './dto/create-report.dto';
+import { UpdateReportDto } from './dto/update-report.dto';
+import { Report } from './interfaces/report.interface';
 
 @Injectable()
 export class ReportsService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly notificationsService: NotificationsService,
+  ) {}
 
   async getReportsByUser(userId: string) {
     const supabase = this.supabaseService.getClient();
@@ -23,23 +33,40 @@ export class ReportsService {
     return data;
   }
 
-  async getAllReports() {
+  async getAllReports(filters: {
+    page: number;
+    limit: number;
+    status?: string;
+    emergencyType?: string;
+  }) {
     const supabase = this.supabaseService.getClient();
+    const { page, limit, status, emergencyType } = filters;
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
 
-    const { data, error } = await supabase
+    let query = supabase
       .from('reports')
-      .select('*')
-      .order('createdAt', { ascending: false });
+      .select('*', { count: 'exact' })
+      .order('createdAt', { ascending: false })
+      .range(from, to);
+
+    if (status) query = query.eq('status', status);
+    if (emergencyType) query = query.ilike('emergencyType', `%${emergencyType}%`);
+
+    const { data, error, count } = await query;
 
     if (error) {
       console.error('Supabase Fetch Error:', error);
       throw new InternalServerErrorException('Failed to fetch reports');
     }
 
-    return data;
+    return { data, total: count ?? 0, page, limit };
   }
 
-  async createEmergencyReport(userId: string, createReportDto: CreateReportDto) {
+  async createEmergencyReport(
+    userId: string,
+    createReportDto: CreateReportDto,
+  ): Promise<Report> {
     const supabase = this.supabaseService.getClient();
 
     const { data, error } = await supabase
@@ -47,6 +74,7 @@ export class ReportsService {
       .insert([
         {
           userId,
+          centerId: createReportDto.centerId ?? null,
           emergencyType: createReportDto.emergencyType,
           latitude: createReportDto.latitude,
           longitude: createReportDto.longitude,
@@ -63,6 +91,45 @@ export class ReportsService {
       throw new InternalServerErrorException('Failed to create emergency report');
     }
 
-    return data;
+    const report = data as Report;
+
+    // Fire-and-forget: do not await so it never adds latency to the response
+    void this.notificationsService.createForReport(report);
+
+    return report;
+  }
+
+  async updateReport(reportId: string, dto: UpdateReportDto): Promise<Report> {
+    const supabase = this.supabaseService.getClient();
+
+    const updates: Record<string, unknown> = {};
+    if (dto.status !== undefined) updates.status = dto.status;
+    if (dto.note !== undefined) updates.note = dto.note;
+
+    const { data, error } = await supabase
+      .from('reports')
+      .update(updates)
+      .eq('id', reportId)
+      .select()
+      .single();
+
+    if (error || !data) {
+      throw new NotFoundException('Report not found');
+    }
+
+    return data as Report;
+  }
+
+  async deleteReport(reportId: string): Promise<void> {
+    const supabase = this.supabaseService.getClient();
+
+    const { error } = await supabase
+      .from('reports')
+      .delete()
+      .eq('id', reportId);
+
+    if (error) {
+      throw new InternalServerErrorException('Failed to delete report');
+    }
   }
 }
