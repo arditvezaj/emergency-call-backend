@@ -3,6 +3,7 @@ import { IsString, IsNumber, IsOptional, IsEnum, IsUUID } from 'class-validator'
 
 export enum ReportStatus {
   Active = 'Active',
+  InProgress = 'In Progress',
   Resolved = 'Resolved',
 }
 

@@ -74,7 +74,7 @@ export class ReportsService {
       .insert([
         {
           userId,
-          centerId: createReportDto.centerId ?? null,
+          ...(createReportDto.centerId ? { centerId: createReportDto.centerId } : {}),
           emergencyType: createReportDto.emergencyType,
           latitude: createReportDto.latitude,
           longitude: createReportDto.longitude,
@@ -105,6 +105,20 @@ export class ReportsService {
     const updates: Record<string, unknown> = {};
     if (dto.status !== undefined) updates.status = dto.status;
     if (dto.note !== undefined) updates.note = dto.note;
+    updates.updatedAt = new Date().toISOString();
+
+    // updatedAt is always added so check before it was appended
+    if (Object.keys(updates).length === 1) {
+      // Nothing to update — fetch and return the existing report
+      const { data, error } = await supabase
+        .from('reports')
+        .select('*')
+        .eq('id', reportId)
+        .single();
+
+      if (error || !data) throw new NotFoundException('Report not found');
+      return data as Report;
+    }
 
     const { data, error } = await supabase
       .from('reports')
@@ -113,9 +127,12 @@ export class ReportsService {
       .select()
       .single();
 
-    if (error || !data) {
-      throw new NotFoundException('Report not found');
+    if (error) {
+      console.error('[Reports] Update error:', error.message);
+      throw new InternalServerErrorException(error.message);
     }
+
+    if (!data) throw new NotFoundException('Report not found');
 
     return data as Report;
   }

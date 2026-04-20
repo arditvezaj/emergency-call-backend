@@ -10,4 +10,5 @@ export interface Report {
   status: string;
   note: string | null;
   createdAt: string;
+  updatedAt: string | null;
 }

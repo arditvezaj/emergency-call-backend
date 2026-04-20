@@ -77,9 +77,10 @@ create table if not exists public.reports (
   "locationAddress" text        not null,
   details           text        not null,
   status            text        not null default 'Active'
-                                  check (status in ('Active', 'Resolved')),
+                                  check (status in ('Active', 'In Progress', 'Resolved')),
   note              text,
-  "createdAt"       timestamptz not null default now()
+  "createdAt"       timestamptz not null default now(),
+  "updatedAt"       timestamptz
 );
 
 
