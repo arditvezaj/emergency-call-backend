@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Patch,
   Request,
@@ -13,7 +14,11 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { ProfileService } from './profile.service';
-import { EditProfileDto, ChangePasswordDto } from './dto/update-profile.dto';
+import {
+  ChangePasswordDto,
+  EditAdminProfileDto,
+  EditProfileDto,
+} from './dto/update-profile.dto';
 import { UpdateAdministrationProfileDto } from '../users/dto/update-administration-profile.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
@@ -49,14 +54,27 @@ export class ProfileController {
     return this.profileService.updateProfile(req.user.id, dto);
   }
 
-  @Patch('administration')
+  @Patch('admin')
   @UseGuards(RolesGuard)
-  @Roles(Role.Administration, Role.Admin)
-  @ApiOperation({ summary: 'Update administration center profile' })
-  @ApiResponse({ status: 200, description: 'Administration profile updated' })
+  @Roles(Role.Admin)
+  @ApiOperation({ summary: 'Update own admin profile' })
+  @ApiResponse({ status: 200, description: 'Admin profile updated' })
+  @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
+  updateAdminProfile(
+    @Request() req: { user: Omit<User, 'password'> },
+    @Body() dto: EditAdminProfileDto,
+  ) {
+    return this.profileService.updateAdminProfile(req.user.id, dto);
+  }
+
+  @Patch('center')
+  @UseGuards(RolesGuard)
+  @Roles(Role.Center, Role.Admin)
+  @ApiOperation({ summary: 'Update center profile' })
+  @ApiResponse({ status: 200, description: 'Center profile updated' })
   @ApiResponse({
     status: 403,
-    description: 'Forbidden — administration or admin role required',
+    description: 'Forbidden — center or admin role required',
   })
   updateAdministrationProfile(
     @Request() req: { user: Omit<User, 'password'> },
@@ -73,5 +91,18 @@ export class ProfileController {
     @Body() dto: ChangePasswordDto,
   ) {
     return this.profileService.changePassword(req.user.id, dto);
+  }
+
+  @Delete()
+  @UseGuards(RolesGuard)
+  @Roles(Role.User, Role.Center)
+  @ApiOperation({ summary: 'Delete current user or center account' })
+  @ApiResponse({ status: 200, description: 'Account deleted successfully' })
+  @ApiResponse({
+    status: 403,
+    description: 'Forbidden — user or center role required',
+  })
+  deleteAccount(@Request() req: { user: Omit<User, 'password'> }) {
+    return this.profileService.deleteAccount(req.user.id);
   }
 }

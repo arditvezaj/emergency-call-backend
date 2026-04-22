@@ -9,6 +9,21 @@ import { CreateReportDto, ReportStatus } from './dto/create-report.dto';
 import { UpdateReportDto } from './dto/update-report.dto';
 import { Report } from './interfaces/report.interface';
 
+function haversineKm(
+  lat1: number, lon1: number,
+  lat2: number, lon2: number,
+): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 @Injectable()
 export class ReportsService {
   constructor(
@@ -63,18 +78,54 @@ export class ReportsService {
     return { data, total: count ?? 0, page, limit };
   }
 
+  private async resolveNearestCenter(
+    lat: number,
+    lon: number,
+  ): Promise<string | null> {
+    const supabase = this.supabaseService.getClient();
+
+    const { data: centers } = await supabase
+      .from('users')
+      .select('id, latitude, longitude')
+      .eq('role', 'center')
+      .eq('isActive', true);
+
+    if (!centers || centers.length === 0) return null;
+
+    let nearest: string | null = null;
+    let minDist = Infinity;
+
+    for (const c of centers as { id: string; latitude: number | null; longitude: number | null }[]) {
+      if (c.latitude == null || c.longitude == null) continue;
+      const dist = haversineKm(lat, lon, c.latitude, c.longitude);
+      if (dist < minDist) {
+        minDist = dist;
+        nearest = c.id;
+      }
+    }
+
+    return nearest;
+  }
+
   async createEmergencyReport(
     userId: string,
     createReportDto: CreateReportDto,
   ): Promise<Report> {
     const supabase = this.supabaseService.getClient();
 
+    const centerId =
+      createReportDto.centerId ??
+      (await this.resolveNearestCenter(
+        createReportDto.latitude,
+        createReportDto.longitude,
+      ));
+
     const { data, error } = await supabase
       .from('reports')
       .insert([
         {
           userId,
-          ...(createReportDto.centerId ? { centerId: createReportDto.centerId } : {}),
+          ...(centerId ? { centerId } : {}),
           emergencyType: createReportDto.emergencyType,
           latitude: createReportDto.latitude,
           longitude: createReportDto.longitude,

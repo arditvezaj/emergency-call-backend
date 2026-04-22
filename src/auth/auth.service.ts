@@ -5,10 +5,14 @@ import * as crypto from 'crypto';
 import { UsersService, User } from '../users/users.service';
 import { SupabaseService } from '../supabase/supabase.service';
 import { CreateUserDto } from '../users/dto/create-user.dto';
-import { LoginDto } from './dto/login.dto';
+import { LoginDto, Platform } from './dto/login.dto';
 import { RefreshTokenDto } from './dto/refresh-token.dto';
+import { Role } from '../common/enums/role.enum';
 
 const REFRESH_TOKEN_TTL_DAYS = 30;
+
+const DASHBOARD_ROLES: Role[] = [Role.Center, Role.Admin];
+const MOBILE_ROLES: Role[] = [Role.User];
 
 @Injectable()
 export class AuthService {
@@ -30,6 +34,23 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    const role = user.role as Role;
+
+    if (loginDto.platform === Platform.Mobile && !MOBILE_ROLES.includes(role)) {
+      throw new UnauthorizedException(
+        'Center and admin accounts must log in via the dashboard',
+      );
+    }
+
+    if (
+      loginDto.platform === Platform.Dashboard &&
+      !DASHBOARD_ROLES.includes(role)
+    ) {
+      throw new UnauthorizedException(
+        'User accounts can only log in via the mobile app',
+      );
+    }
+
     return this.generateTokens(user);
   }
 
@@ -46,7 +67,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid refresh token');
     }
 
-    if (new Date(stored.expires_at) < new Date()) {
+    if (new Date(stored.expires_at as string) < new Date()) {
       await client
         .from('refresh_tokens')
         .delete()
@@ -54,10 +75,9 @@ export class AuthService {
       throw new UnauthorizedException('Refresh token expired');
     }
 
-    // Rotate: delete old token before issuing new one
     await client.from('refresh_tokens').delete().eq('token', dto.refresh_token);
 
-    const user = await this.usersService.findById(stored.user_id);
+    const user = await this.usersService.findById(stored.user_id as string);
     return this.generateTokens(user as unknown as User);
   }
 
@@ -88,7 +108,7 @@ export class AuthService {
     return {
       access_token: accessToken,
       refresh_token: refreshToken,
-      expires_in: 7 * 24 * 60 * 60, // 7 days in seconds
+      expires_in: 7 * 24 * 60 * 60,
       user,
     };
   }

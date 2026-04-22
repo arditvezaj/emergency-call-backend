@@ -14,7 +14,7 @@ create table if not exists public.users (
   email         text        not null unique,
   password      text        not null,
   role          text        not null default 'user'
-                              check (role in ('user', 'administration', 'admin')),
+                              check (role in ('user', 'center', 'admin')),
   "createdAt"   timestamptz not null default now(),
 
   -- User profile fields
@@ -70,7 +70,7 @@ create table if not exists public.refresh_tokens (
 create table if not exists public.reports (
   id                uuid        primary key default gen_random_uuid(),
   "userId"          uuid        references public.users(id) on delete set null,
-  "centerId"        uuid,
+  "centerId"        uuid        references public.users(id) on delete set null,
   "emergencyType"   text        not null,
   latitude          numeric     not null,
   longitude         numeric     not null,
@@ -142,6 +142,9 @@ create index if not exists idx_refresh_tokens_user_id
 
 create index if not exists idx_reports_user_id
   on public.reports ("userId");
+
+create index if not exists idx_reports_center_id
+  on public.reports ("centerId");
 
 create index if not exists idx_reports_created_at
   on public.reports ("createdAt" desc);

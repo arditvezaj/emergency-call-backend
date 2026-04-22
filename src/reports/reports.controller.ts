@@ -94,7 +94,7 @@ export class ReportsController {
 
   @Patch(':id')
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.Administration, Role.Admin)
+  @Roles(Role.Center, Role.Admin)
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Update report status and/or add a note' })
   @ApiResponse({ status: 200, description: 'Report updated' })

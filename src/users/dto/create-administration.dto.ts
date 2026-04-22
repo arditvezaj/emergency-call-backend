@@ -65,6 +65,11 @@ export class CreateAdministrationDto {
   @IsString()
   description?: string;
 
+  @ApiPropertyOptional({ example: 'https://example.com/center-photo.jpg' })
+  @IsOptional()
+  @IsString()
+  photoUri?: string;
+
   @ApiPropertyOptional({ example: 'https://example.com/logo.png' })
   @IsOptional()
   @IsString()

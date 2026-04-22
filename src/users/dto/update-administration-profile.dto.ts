@@ -74,10 +74,21 @@ export class UpdateAdministrationProfileDto {
   @IsString()
   description?: string;
 
-  @ApiPropertyOptional({ example: 'https://example.com/logo.png' })
+  @ApiPropertyOptional({
+    example: 'https://example.com/center-photo.jpg',
+    nullable: true,
+  })
   @IsOptional()
   @IsString()
-  logoUri?: string;
+  photoUri?: string | null;
+
+  @ApiPropertyOptional({
+    example: 'https://example.com/logo.png',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  logoUri?: string | null;
 
   @ApiPropertyOptional({ example: true })
   @IsOptional()

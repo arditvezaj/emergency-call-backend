@@ -22,7 +22,7 @@ import { User } from '../users/users.service';
 @ApiTags('Notifications')
 @ApiBearerAuth('access-token')
 @UseGuards(JwtAuthGuard, RolesGuard)
-@Roles(Role.Administration, Role.Admin)
+@Roles(Role.Center, Role.Admin)
 @Controller('notifications')
 export class NotificationsController {
   constructor(private readonly notificationsService: NotificationsService) {}

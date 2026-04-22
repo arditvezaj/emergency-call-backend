@@ -1,10 +1,16 @@
 import {
+  ConflictException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
 import { SupabaseService } from '../supabase/supabase.service';
-import { EditProfileDto, ChangePasswordDto } from './dto/update-profile.dto';
+import {
+  ChangePasswordDto,
+  EditAdminProfileDto,
+  EditProfileDto,
+} from './dto/update-profile.dto';
 import { UpdateAdministrationProfileDto } from '../users/dto/update-administration-profile.dto';
 
 const PUBLIC_FIELDS = [
@@ -69,8 +75,10 @@ export class ProfileService {
     if (hasValue(dto.name)) updates.fullName = dto.name;
     if (hasValue(dto.phone)) updates.phoneNumber = dto.phone;
     if (hasValue(dto.dateOfBirth)) updates.dateOfBirth = dto.dateOfBirth;
-    if (dto.weight !== undefined && dto.weight !== null) updates.weight = dto.weight;
-    if (dto.height !== undefined && dto.height !== null) updates.height = dto.height;
+    if (dto.weight !== undefined && dto.weight !== null)
+      updates.weight = dto.weight;
+    if (dto.height !== undefined && dto.height !== null)
+      updates.height = dto.height;
     if (hasValue(dto.bloodType)) updates.bloodType = dto.bloodType;
     if (dto.allergies !== undefined) updates.allergies = dto.allergies;
     if (hasValue(dto.medications)) updates.medications = dto.medications;
@@ -100,6 +108,10 @@ export class ProfileService {
 
     const updates: Partial<Record<string, unknown>> = { ...dto };
 
+    if (dto.password) {
+      updates.password = await bcrypt.hash(dto.password, 10);
+    }
+
     const { data, error } = await supabase
       .from('users')
       .update(updates)
@@ -114,17 +126,65 @@ export class ProfileService {
     return data;
   }
 
-  async changePassword(userId: string, { newPassword }: ChangePasswordDto) {
+  async updateAdminProfile(userId: string, dto: EditAdminProfileDto) {
     const supabase = this.supabaseService.getClient();
 
-    const { error } = await supabase.auth.admin.updateUserById(userId, {
-      password: newPassword,
-    });
+    const updates: Partial<Record<string, unknown>> = { ...dto };
+
+    const { data, error } = await supabase
+      .from('users')
+      .update(updates)
+      .eq('id', userId)
+      .eq('role', 'admin')
+      .select(PUBLIC_FIELDS)
+      .single();
+
+    if (error?.code === '23505') {
+      throw new ConflictException('Email already in use');
+    }
+
+    if (error) {
+      throw new InternalServerErrorException(error.message);
+    }
+
+    return data;
+  }
+
+  async changePassword(userId: string, { newPassword }: ChangePasswordDto) {
+    const supabase = this.supabaseService.getClient();
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    const { error } = await supabase
+      .from('users')
+      .update({ password: hashedPassword })
+      .eq('id', userId);
 
     if (error) {
       throw new InternalServerErrorException(error.message);
     }
 
     return { message: 'Password updated successfully' };
+  }
+
+  async deleteAccount(userId: string) {
+    const supabase = this.supabaseService.getClient();
+
+    const { data, error } = await supabase
+      .from('users')
+      .delete()
+      .eq('id', userId)
+      .in('role', ['user', 'center'])
+      .select('id')
+      .maybeSingle();
+
+    if (error) {
+      throw new InternalServerErrorException('Failed to delete account');
+    }
+
+    if (!data) {
+      throw new NotFoundException('Account not found');
+    }
+
+    return { success: true, message: 'Account deleted successfully' };
   }
 }

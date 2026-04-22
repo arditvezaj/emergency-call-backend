@@ -1,5 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { IsEmail, IsEnum, IsString, MinLength } from 'class-validator';
+
+export enum Platform {
+  Mobile = 'mobile',
+  Dashboard = 'dashboard',
+}
 
 export class LoginDto {
   @ApiProperty({ example: 'john@example.com' })
@@ -10,4 +15,8 @@ export class LoginDto {
   @IsString()
   @MinLength(6)
   password!: string;
+
+  @ApiProperty({ enum: Platform, example: Platform.Mobile })
+  @IsEnum(Platform)
+  platform!: Platform;
 }

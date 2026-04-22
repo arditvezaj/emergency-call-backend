@@ -46,10 +46,13 @@ export class UpdateProfileDto {
   @IsNumber()
   weight?: number;
 
-  @ApiPropertyOptional({ example: 'https://example.com/photo.jpg' })
+  @ApiPropertyOptional({
+    example: 'https://example.com/photo.jpg',
+    nullable: true,
+  })
   @IsOptional()
   @IsString()
-  photoUri?: string;
+  photoUri?: string | null;
 
   @ApiPropertyOptional({ example: 'A+', description: 'Blood type' })
   @IsOptional()

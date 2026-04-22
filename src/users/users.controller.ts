@@ -18,13 +18,13 @@ import { Role } from '../common/enums/role.enum';
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
-  @Post('administration')
+  @Post('center')
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.Admin)
   @ApiOperation({
-    summary: 'Create an administration center account (admin only)',
+    summary: 'Create a center account (admin only)',
   })
-  @ApiResponse({ status: 201, description: 'Administration account created' })
+  @ApiResponse({ status: 201, description: 'Center account created' })
   @ApiResponse({ status: 403, description: 'Forbidden — admin role required' })
   @ApiResponse({ status: 409, description: 'Email already in use' })
   createAdministration(@Body() dto: CreateAdministrationDto) {

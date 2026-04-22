@@ -136,7 +136,7 @@ export class UsersService {
       .insert({
         email: dto.email,
         password: hashedPassword,
-        role: Role.Administration,
+        role: Role.Center,
         centerName: dto.centerName,
         centerType: dto.centerType,
         locationAddress: dto.locationAddress,
@@ -147,6 +147,7 @@ export class UsersService {
         operatingHours: dto.operatingHours ?? null,
         coverageArea: dto.coverageArea ?? null,
         description: dto.description ?? null,
+        photoUri: dto.photoUri ?? null,
         logoUri: dto.logoUri ?? null,
         isActive: true,
       })
