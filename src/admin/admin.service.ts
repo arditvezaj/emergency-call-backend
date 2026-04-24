@@ -163,7 +163,7 @@ export class AdminService {
       .range(from, from + limit - 1);
 
     if (status) query = query.eq('status', status);
-    if (centerId) query = query.eq('"centerId"', centerId);
+    if (centerId) query = query.eq('centerId', centerId);
 
     const { data, error, count } = await query;
     if (error)

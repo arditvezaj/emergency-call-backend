@@ -8,6 +8,27 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { CreateReportDto, ReportStatus } from './dto/create-report.dto';
 import { UpdateReportDto } from './dto/update-report.dto';
 import { Report } from './interfaces/report.interface';
+import { CenterType } from '../common/enums/center-type.enum';
+
+const EMERGENCY_TYPE_TO_CENTER_TYPE: Record<string, CenterType> = {
+  crash: CenterType.Police,
+  'car crash': CenterType.Police,
+  medical: CenterType.Ambulance,
+  fire: CenterType.Fire,
+  violence: CenterType.Police,
+  rescue: CenterType.Fire,
+  other: CenterType.Police,
+  police: CenterType.Police,
+  ambulance: CenterType.Ambulance,
+  firefighters: CenterType.Fire,
+  firefighter: CenterType.Fire,
+  'fire fighters': CenterType.Fire,
+};
+
+function resolveCenterTypeForEmergency(emergencyType: string): CenterType | string {
+  const normalized = emergencyType.trim().toLowerCase();
+  return EMERGENCY_TYPE_TO_CENTER_TYPE[normalized] ?? normalized;
+}
 
 function haversineKm(
   lat1: number, lon1: number,
@@ -53,9 +74,10 @@ export class ReportsService {
     limit: number;
     status?: string;
     emergencyType?: string;
+    centerId?: string;
   }) {
     const supabase = this.supabaseService.getClient();
-    const { page, limit, status, emergencyType } = filters;
+    const { page, limit, status, emergencyType, centerId } = filters;
     const from = (page - 1) * limit;
     const to = from + limit - 1;
 
@@ -67,6 +89,7 @@ export class ReportsService {
 
     if (status) query = query.eq('status', status);
     if (emergencyType) query = query.ilike('emergencyType', `%${emergencyType}%`);
+    if (centerId) query = query.eq('centerId', centerId);
 
     const { data, error, count } = await query;
 
@@ -81,21 +104,33 @@ export class ReportsService {
   private async resolveNearestCenter(
     lat: number,
     lon: number,
+    emergencyType: string,
   ): Promise<string | null> {
     const supabase = this.supabaseService.getClient();
+    const centerType = resolveCenterTypeForEmergency(emergencyType);
 
-    const { data: centers } = await supabase
+    const { data: centers, error } = await supabase
       .from('users')
       .select('id, latitude, longitude')
       .eq('role', 'center')
-      .eq('isActive', true);
+      .eq('isActive', true)
+      .eq('centerType', centerType);
+
+    if (error) {
+      console.error('Supabase Center Lookup Error:', error);
+      throw new InternalServerErrorException('Failed to resolve nearest center');
+    }
 
     if (!centers || centers.length === 0) return null;
 
     let nearest: string | null = null;
     let minDist = Infinity;
 
-    for (const c of centers as { id: string; latitude: number | null; longitude: number | null }[]) {
+    for (const c of centers as {
+      id: string;
+      latitude: number | null;
+      longitude: number | null;
+    }[]) {
       if (c.latitude == null || c.longitude == null) continue;
       const dist = haversineKm(lat, lon, c.latitude, c.longitude);
       if (dist < minDist) {
@@ -113,12 +148,11 @@ export class ReportsService {
   ): Promise<Report> {
     const supabase = this.supabaseService.getClient();
 
-    const centerId =
-      createReportDto.centerId ??
-      (await this.resolveNearestCenter(
-        createReportDto.latitude,
-        createReportDto.longitude,
-      ));
+    const centerId = await this.resolveNearestCenter(
+      createReportDto.latitude,
+      createReportDto.longitude,
+      createReportDto.emergencyType,
+    );
 
     const { data, error } = await supabase
       .from('reports')

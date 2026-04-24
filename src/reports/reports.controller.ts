@@ -34,13 +34,19 @@ export class ReportsController {
   constructor(private readonly reportsService: ReportsService) {}
 
   @Get()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.Center, Role.Admin)
+  @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Get all emergency reports with pagination and filters' })
   @ApiResponse({ status: 200, description: 'Returns paginated list of reports and total count' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 403, description: 'Forbidden — center or admin role required' })
   @ApiQuery({ name: 'page', required: false, example: 1 })
   @ApiQuery({ name: 'limit', required: false, example: 10 })
   @ApiQuery({ name: 'status', required: false, enum: ['Active', 'Resolved'] })
   @ApiQuery({ name: 'emergencyType', required: false, example: 'Fire' })
   async getReports(
+    @Request() req: { user: Omit<User, 'password'> },
     @Query('page') page = '1',
     @Query('limit') limit = '10',
     @Query('status') status?: string,
@@ -51,6 +57,7 @@ export class ReportsController {
       limit: Number(limit),
       status,
       emergencyType,
+      centerId: req.user.role === Role.Center ? req.user.id : undefined,
     });
     return { success: true, ...result };
   }
