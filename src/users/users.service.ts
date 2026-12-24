@@ -6,11 +6,10 @@ import {
 import * as bcrypt from 'bcrypt';
 import { SupabaseService } from '../supabase/supabase.service';
 import { Role } from '../common/enums/role.enum';
+import { DbError, dbException } from '../common/db-error';
 import { CenterType } from '../common/enums/center-type.enum';
 import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateProfileDto } from './dto/update-profile.dto';
 import { CreateAdministrationDto } from './dto/create-administration.dto';
-import { UpdateAdministrationProfileDto } from './dto/update-administration-profile.dto';
 
 export interface User {
   id: string;
@@ -82,16 +81,6 @@ export class UsersService {
   async register(dto: CreateUserDto): Promise<Omit<User, 'password'>> {
     const client = this.supabaseService.getClient();
 
-    const { data: existing } = await client
-      .from('users')
-      .select('id')
-      .eq('email', dto.email)
-      .single();
-
-    if (existing) {
-      throw new ConflictException('Email already in use');
-    }
-
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
     const { data, error } = await client
@@ -108,7 +97,7 @@ export class UsersService {
       .single();
 
     if (error) {
-      throw new Error(error.message);
+      throw this.insertException(error);
     }
 
     return data as unknown as Omit<User, 'password'>;
@@ -118,16 +107,6 @@ export class UsersService {
     dto: CreateAdministrationDto,
   ): Promise<Omit<User, 'password'>> {
     const client = this.supabaseService.getClient();
-
-    const { data: existing } = await client
-      .from('users')
-      .select('id')
-      .eq('email', dto.email)
-      .single();
-
-    if (existing) {
-      throw new ConflictException('Email already in use');
-    }
 
     const hashedPassword = await bcrypt.hash(dto.password, 10);
 
@@ -155,59 +134,7 @@ export class UsersService {
       .single();
 
     if (error) {
-      throw new Error(error.message);
-    }
-
-    return data as unknown as Omit<User, 'password'>;
-  }
-
-  async updateProfile(
-    id: string,
-    dto: UpdateProfileDto,
-  ): Promise<Omit<User, 'password'>> {
-    const client = this.supabaseService.getClient();
-
-    const updates: Partial<Record<string, unknown>> = { ...dto };
-
-    if (dto.password) {
-      updates.password = await bcrypt.hash(dto.password, 10);
-    }
-
-    const { data, error } = await client
-      .from('users')
-      .update(updates)
-      .eq('id', id)
-      .select(PUBLIC_FIELDS)
-      .single();
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    return data as unknown as Omit<User, 'password'>;
-  }
-
-  async updateAdministrationProfile(
-    id: string,
-    dto: UpdateAdministrationProfileDto,
-  ): Promise<Omit<User, 'password'>> {
-    const client = this.supabaseService.getClient();
-
-    const updates: Partial<Record<string, unknown>> = { ...dto };
-
-    if (dto.password) {
-      updates.password = await bcrypt.hash(dto.password, 10);
-    }
-
-    const { data, error } = await client
-      .from('users')
-      .update(updates)
-      .eq('id', id)
-      .select(PUBLIC_FIELDS)
-      .single();
-
-    if (error) {
-      throw new Error(error.message);
+      throw this.insertException(error);
     }
 
     return data as unknown as Omit<User, 'password'>;
@@ -220,13 +147,12 @@ export class UsersService {
       .from('users')
       .select(`password, ${PUBLIC_FIELDS}`)
       .eq('email', email)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
-      return null;
-    }
+    // Do not report a database outage as "Invalid credentials"
+    if (error) throw dbException(error, 'Failed to look up account');
 
-    return data as unknown as User;
+    return data as unknown as User | null;
   }
 
   async findById(id: string): Promise<Omit<User, 'password'>> {
@@ -236,12 +162,22 @@ export class UsersService {
       .from('users')
       .select(PUBLIC_FIELDS)
       .eq('id', id)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
+    if (error) throw dbException(error, 'Failed to look up account');
+
+    if (!data) {
       throw new NotFoundException('User not found');
     }
 
     return data as unknown as Omit<User, 'password'>;
+  }
+
+  // The unique constraint on email is the source of truth, so concurrent
+  // sign-ups with the same address cannot slip through.
+  private insertException(error: DbError) {
+    return error.code === '23505'
+      ? new ConflictException('Email already in use')
+      : dbException(error, 'Failed to create account');
   }
 }
