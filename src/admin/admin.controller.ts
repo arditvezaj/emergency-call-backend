@@ -116,7 +116,7 @@ export class AdminController {
   @ApiOperation({ summary: 'Delete a center by ID' })
   @ApiResponse({ status: 200, description: 'Center deleted' })
   deleteCenter(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.deleteUser(id);
+    return this.adminService.deleteCenter(id);
   }
 
   @Get('reports')

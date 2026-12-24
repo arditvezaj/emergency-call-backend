@@ -2,12 +2,14 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { SupabaseService } from '../supabase/supabase.service';
 import { Role } from '../common/enums/role.enum';
+import { dbException } from '../common/db-error';
+import { paginate } from '../common/pagination';
+import { ReportStatus } from '../reports/dto/create-report.dto';
 import { UpdateProfileDto } from '../users/dto/update-profile.dto';
 import { UpdateAdministrationProfileDto } from '../users/dto/update-administration-profile.dto';
 
@@ -45,36 +47,46 @@ export class AdminService {
 
   async getStats() {
     const supabase = this.supabaseService.getClient();
+    const statuses = Object.values(ReportStatus);
 
-    const [usersRes, centersRes, reportsRes] = await Promise.all([
+    // Count in the database: fetched rows are capped (1000 by default), which
+    // would silently undercount.
+    const countUsers = (role: Role) =>
       supabase
         .from('users')
         .select('id', { count: 'exact', head: true })
-        .eq('role', 'user'),
-      supabase
-        .from('users')
-        .select('id', { count: 'exact', head: true })
-        .eq('role', 'center'),
-      supabase.from('reports').select('id, status', { count: 'exact' }),
+        .eq('role', role);
+
+    const [users, centers, reports, ...byStatus] = await Promise.all([
+      countUsers(Role.User),
+      countUsers(Role.Center),
+      supabase.from('reports').select('id', { count: 'exact', head: true }),
+      ...statuses.map((status) =>
+        supabase
+          .from('reports')
+          .select('id', { count: 'exact', head: true })
+          .eq('status', status),
+      ),
     ]);
 
-    const reports = (reportsRes.data ?? []) as { status: string }[];
-    const byStatus = reports.reduce<Record<string, number>>((acc, r) => {
-      acc[r.status] = (acc[r.status] ?? 0) + 1;
-      return acc;
-    }, {});
+    const failed = [users, centers, reports, ...byStatus].find((r) => r.error);
+    if (failed?.error) {
+      throw dbException(failed.error, 'Failed to fetch statistics');
+    }
 
     return {
-      totalUsers: usersRes.count ?? 0,
-      totalCenters: centersRes.count ?? 0,
-      totalReports: reportsRes.count ?? 0,
-      reportsByStatus: byStatus,
+      totalUsers: users.count ?? 0,
+      totalCenters: centers.count ?? 0,
+      totalReports: reports.count ?? 0,
+      reportsByStatus: Object.fromEntries(
+        statuses.map((status, i) => [status, byStatus[i].count ?? 0]),
+      ),
     };
   }
 
-  async getAllUsers(page: number, limit: number) {
+  async getAllUsers(rawPage: number, rawLimit: number) {
     const supabase = this.supabaseService.getClient();
-    const from = (page - 1) * limit;
+    const { page, limit, from, to } = paginate(rawPage, rawLimit, 20);
 
     const { data, error, count } = await supabase
       .from('users')
@@ -84,15 +96,15 @@ export class AdminService {
       )
       .eq('role', 'user')
       .order('"createdAt"', { ascending: false })
-      .range(from, from + limit - 1);
+      .range(from, to);
 
-    if (error) throw new InternalServerErrorException('Failed to fetch users');
+    if (error) throw dbException(error, 'Failed to fetch users');
     return { data, total: count ?? 0, page, limit };
   }
 
-  async getAllCenters(page: number, limit: number) {
+  async getAllCenters(rawPage: number, rawLimit: number) {
     const supabase = this.supabaseService.getClient();
-    const from = (page - 1) * limit;
+    const { page, limit, from, to } = paginate(rawPage, rawLimit, 20);
 
     const { data, error, count } = await supabase
       .from('users')
@@ -102,10 +114,9 @@ export class AdminService {
       )
       .eq('role', 'center')
       .order('"createdAt"', { ascending: false })
-      .range(from, from + limit - 1);
+      .range(from, to);
 
-    if (error)
-      throw new InternalServerErrorException('Failed to fetch centers');
+    if (error) throw dbException(error, 'Failed to fetch centers');
     return { data, total: count ?? 0, page, limit };
   }
 
@@ -118,9 +129,9 @@ export class AdminService {
       .eq('id', centerId)
       .eq('role', 'center')
       .select('id, "centerName", "isActive"')
-      .single();
+      .maybeSingle();
 
-    if (error) throw new InternalServerErrorException(error.message);
+    if (error) throw dbException(error, 'Failed to update center');
     if (!data) throw new NotFoundException('Center not found');
     return data;
   }
@@ -138,12 +149,12 @@ export class AdminService {
     );
   }
 
-  async deleteUser(userId: string) {
-    const supabase = this.supabaseService.getClient();
+  deleteUser(userId: string) {
+    return this.deleteByRole(userId, Role.User, 'User');
+  }
 
-    const { error } = await supabase.from('users').delete().eq('id', userId);
-    if (error) throw new InternalServerErrorException('Failed to delete user');
-    return { message: 'User deleted successfully' };
+  deleteCenter(centerId: string) {
+    return this.deleteByRole(centerId, Role.Center, 'Center');
   }
 
   async getAllReports(filters: {
@@ -153,21 +164,20 @@ export class AdminService {
     centerId?: string;
   }) {
     const supabase = this.supabaseService.getClient();
-    const { page, limit, status, centerId } = filters;
-    const from = (page - 1) * limit;
+    const { status, centerId } = filters;
+    const { page, limit, from, to } = paginate(filters.page, filters.limit, 20);
 
     let query = supabase
       .from('reports')
       .select('*', { count: 'exact' })
       .order('"createdAt"', { ascending: false })
-      .range(from, from + limit - 1);
+      .range(from, to);
 
     if (status) query = query.eq('status', status);
     if (centerId) query = query.eq('centerId', centerId);
 
     const { data, error, count } = await query;
-    if (error)
-      throw new InternalServerErrorException('Failed to fetch reports');
+    if (error) throw dbException(error, 'Failed to fetch reports');
     return { data, total: count ?? 0, page, limit };
   }
 
@@ -181,7 +191,7 @@ export class AdminService {
       .maybeSingle();
 
     if (error) {
-      throw new InternalServerErrorException('Failed to delete report');
+      throw dbException(error, 'Failed to delete report');
     }
 
     if (!data) {
@@ -189,6 +199,25 @@ export class AdminService {
     }
 
     return { success: true, message: 'Report deleted successfully' };
+  }
+
+  private async deleteByRole(
+    id: string,
+    role: Role.User | Role.Center,
+    label: string,
+  ) {
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .from('users')
+      .delete()
+      .eq('id', id)
+      .eq('role', role)
+      .select('id')
+      .maybeSingle();
+
+    if (error) throw dbException(error, `Failed to delete ${role}`);
+    if (!data) throw new NotFoundException(`${label} not found`);
+    return { message: `${label} deleted successfully` };
   }
 
   private async updateUserByRole(
@@ -221,7 +250,7 @@ export class AdminService {
     }
 
     if (error) {
-      throw new InternalServerErrorException(error.message);
+      throw dbException(error, 'Failed to update account');
     }
 
     if (!data) {
