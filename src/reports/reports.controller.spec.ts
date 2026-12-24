@@ -43,6 +43,8 @@ describe('ReportsController', () => {
       limit: 10,
       status: undefined,
       emergencyType: undefined,
+      severity: undefined,
+      unassigned: false,
       centerId: 'center-1',
     });
   });
@@ -66,6 +68,8 @@ describe('ReportsController', () => {
       limit: 10,
       status: undefined,
       emergencyType: undefined,
+      severity: undefined,
+      unassigned: false,
       centerId: undefined,
     });
   });

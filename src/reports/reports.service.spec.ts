@@ -1,5 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { Role } from '../common/enums/role.enum';
 import { ReportsService } from './reports.service';
+import { ConfigService } from '@nestjs/config';
 import { SupabaseService } from '../supabase/supabase.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
@@ -11,6 +13,7 @@ describe('ReportsService', () => {
   };
   const notificationsService = {
     createForReport: jest.fn(),
+    publishReport: jest.fn(),
   };
 
   beforeEach(async () => {
@@ -22,6 +25,7 @@ describe('ReportsService', () => {
         ReportsService,
         { provide: SupabaseService, useValue: supabaseService },
         { provide: NotificationsService, useValue: notificationsService },
+        { provide: ConfigService, useValue: { get: jest.fn() } },
       ],
     }).compile();
 
@@ -67,7 +71,11 @@ describe('ReportsService', () => {
   }
 
   function mockCreateReportSupabase(
-    centers: { id: string; latitude: number | null; longitude: number | null }[],
+    centers: {
+      id: string;
+      latitude: number | null;
+      longitude: number | null;
+    }[],
   ) {
     const centerQuery = createThenableQuery({
       data: centers,
@@ -92,6 +100,8 @@ describe('ReportsService', () => {
       from: jest.fn((table: string) => {
         if (table === 'users') return centerQuery;
         if (table === 'reports') return reportsQuery;
+        if (table === 'report_events')
+          return { insert: jest.fn().mockResolvedValue({ error: null }) };
         throw new Error(`Unexpected table: ${table}`);
       }),
     };
@@ -234,5 +244,39 @@ describe('ReportsService', () => {
     });
 
     expect(insertedReport).not.toHaveProperty('centerId');
+  });
+
+  it('leaves a report without a real location unassigned', async () => {
+    mockCreateReportSupabase([
+      { id: 'fire-center', latitude: 41.328, longitude: 19.819 },
+    ]);
+
+    await service.createEmergencyReport('user-1', {
+      emergencyType: 'Fire',
+      latitude: 0,
+      longitude: 0,
+      locationAddress: 'Location permission denied',
+      details: '',
+    });
+
+    expect(insertedReport).not.toHaveProperty('centerId');
+    expect(notificationsService.createForReport).toHaveBeenCalled();
+  });
+
+  it.each([
+    [Role.Center, 'centerId'],
+    [Role.User, 'userId'],
+  ])('only lets a %s touch reports matching %s', async (role, column) => {
+    const query = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
+    };
+    supabaseService.getClient.mockReturnValue({ from: () => query });
+
+    await expect(
+      service.updateReport('report-1', { note: 'x' }, { id: 'me', role }),
+    ).rejects.toThrow('Report not found');
+    expect(query.eq).toHaveBeenCalledWith(column, 'me');
   });
 });

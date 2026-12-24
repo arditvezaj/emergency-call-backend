@@ -1,6 +1,7 @@
 -- ============================================================
 -- EmergencyCall Backend — Supabase Schema
 -- Run this in: Supabase Dashboard → SQL Editor
+-- For NEW projects. Existing projects: run the files in migrations/ instead.
 -- ============================================================
 
 
@@ -77,7 +78,10 @@ create table if not exists public.reports (
   "locationAddress" text        not null,
   details           text        not null,
   status            text        not null default 'Active'
-                                  check (status in ('Active', 'In Progress', 'Resolved')),
+                                  check (status in ('Active', 'In Progress', 'Resolved', 'Cancelled')),
+  severity          text        not null default 'medium'
+                                  check (severity in ('low', 'medium', 'high', 'critical')),
+  "locationAccuracy" numeric,              -- radius of the GPS fix in meters
   note              text,
   "createdAt"       timestamptz not null default now(),
   "updatedAt"       timestamptz
@@ -85,7 +89,29 @@ create table if not exists public.reports (
 
 
 -- ============================================================
+-- 3b. REPORT EVENTS TABLE
+--     Timeline of every report: used for audits and response times.
+-- ============================================================
+create table if not exists public.report_events (
+  id           uuid        primary key default gen_random_uuid(),
+  "reportId"   uuid        not null references public.reports(id) on delete cascade,
+  "actorId"    uuid        references public.users(id) on delete set null,
+  "centerId"   uuid        references public.users(id) on delete set null,
+  type         text        not null,
+  "fromStatus" text,
+  "toStatus"   text,
+  note         text,
+  "createdAt"  timestamptz not null default now()
+);
+
+create index if not exists idx_report_events_report_id
+  on public.report_events ("reportId", "createdAt");
+
+
+-- ============================================================
 -- 4. NOTIFICATIONS TABLE
+--    centerId/center_id hold the recipient's user id (center, admin or the
+--    person who sent the report).
 --    Created by NestJS after each report insert; consumed by the
 --    Next.js dashboard via Supabase Realtime (filter: center_id=eq.<id>).
 --    Dual naming: camelCase for NestJS writes, snake_case for dashboard reads.
@@ -161,12 +187,7 @@ create index if not exists idx_notifications_created_at
 
 -- ============================================================
 -- 6. ROW LEVEL SECURITY
---    Disabled — all access goes through the NestJS API which
---    uses JWT guards for authorization. Supabase is used as a
---    database only; no direct client access is allowed.
+--    Not enabled here because the dashboard still reads these tables
+--    directly with the public key. Until migrations/003_lock_down.sql has been
+--    run, anyone with that key can read and change ALL data.
 -- ============================================================
-alter table public.users          disable row level security;
-alter table public.refresh_tokens disable row level security;
-alter table public.reports        disable row level security;
-alter table public.contacts       disable row level security;
-alter table public.notifications  disable row level security;

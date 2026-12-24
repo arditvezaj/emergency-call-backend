@@ -1,95 +1,202 @@
 import {
   Injectable,
-  InternalServerErrorException,
+  Logger,
+  MessageEvent,
   NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import {
+  Observable,
+  Subject,
+  filter,
+  interval,
+  map,
+  merge,
+  takeUntil,
+  timer,
+} from 'rxjs';
 import { SupabaseService } from '../supabase/supabase.service';
+import { dbException } from '../common/db-error';
+import { Role } from '../common/enums/role.enum';
 import { Report } from '../reports/interfaces/report.interface';
+
+const HEARTBEAT_MS = 25_000;
+// Streams end after an hour so clients reconnect and are authenticated again
+const MAX_STREAM_MS = 60 * 60_000;
+
+interface LiveEvent {
+  type: 'notification' | 'report';
+  /** User ids; admins additionally receive every `report` event. */
+  recipients: string[];
+  data: object;
+}
 
 @Injectable()
 export class NotificationsService {
-  constructor(
-    private readonly supabaseService: SupabaseService,
-    private readonly configService: ConfigService,
-  ) {}
+  private readonly logger = new Logger(NotificationsService.name);
+  // In-process only: running several API instances needs a shared bus
+  private readonly live = new Subject<LiveEvent>();
 
-  // Fire-and-forget — called from ReportsService after a report is saved.
-  // Errors are logged but never bubble up to the HTTP response.
+  constructor(private readonly supabaseService: SupabaseService) {}
+
+  /** Alerts the assigned center or, when nobody is assigned, every admin. */
   async createForReport(report: Report): Promise<void> {
-    const centerId =
-      report.centerId ??
-      this.configService.get<string>('DEFAULT_CENTER_ID');
+    const recipients = report.centerId
+      ? [report.centerId]
+      : await this.getAdminIds();
 
-    if (!centerId) {
-      console.warn(
-        '[Notifications] Skipped: no centerId on report and DEFAULT_CENTER_ID is not set.',
-        report.id,
+    await this.notify(
+      recipients,
+      report,
+      report.centerId
+        ? `New ${report.emergencyType} Report`
+        : `UNASSIGNED ${report.emergencyType} Report`,
+      `${report.emergencyType} reported at ${report.locationAddress || 'unknown location'}`,
+    );
+  }
+
+  /** Tells the person who sent the report that something changed. */
+  async notifyReporter(report: Report, title: string, message: string) {
+    if (report.userId) {
+      await this.notify([report.userId], report, title, message);
+    }
+  }
+
+  // Never throws: a failed notification must not fail the report itself.
+  async notify(
+    recipients: string[],
+    report: Report,
+    title: string,
+    message: string,
+  ): Promise<void> {
+    if (recipients.length === 0) {
+      this.logger.error(`Nobody to notify about report ${report.id}`);
+      return;
+    }
+
+    // Column naming is historical: centerId/center_id hold the recipient's user
+    // id. Both spellings are written because the dashboard reads snake_case.
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .from('notifications')
+      .insert(
+        recipients.map((id) => ({
+          centerId: id,
+          center_id: id,
+          reportId: report.id,
+          report_id: report.id,
+          title,
+          message,
+          isRead: false,
+          is_read: false,
+        })),
+      )
+      .select();
+
+    if (error) {
+      this.logger.error(
+        `Failed to notify about report ${report.id}: ${error.message}`,
       );
       return;
     }
 
-    const supabase = this.supabaseService.getClient();
-
-    const { error } = await supabase.from('notifications').insert({
-      // Dual naming: camelCase for NestJS, snake_case for dashboard Realtime filter
-      centerId,
-      center_id: centerId,
-      reportId: report.id,
-      report_id: report.id,
-      title: `New ${report.emergencyType} Report`,
-      message: `${report.emergencyType} reported at ${report.locationAddress ?? 'unknown location'}`,
-      isRead: false,
-      is_read: false,
-      createdAt: new Date().toISOString(),
-    });
-
-    if (error) {
-      console.error('[Notifications] Failed to insert notification:', error.message);
+    for (const row of data as { center_id: string }[]) {
+      this.live.next({
+        type: 'notification',
+        recipients: [row.center_id],
+        data: { ...row, report },
+      });
     }
   }
 
-  async getForCenter(centerId: string) {
-    const supabase = this.supabaseService.getClient();
+  /** Pushes the current state of a report to connected clients. */
+  publishReport(report: Report, alsoTo: (string | null)[] = []) {
+    this.live.next({
+      type: 'report',
+      recipients: [report.centerId, report.userId, ...alsoTo].filter(
+        (id): id is string => !!id,
+      ),
+      data: report,
+    });
+  }
 
-    const { data, error } = await supabase
+  stream(userId: string, role: Role): Observable<MessageEvent> {
+    const events = this.live.pipe(
+      filter(
+        (event) =>
+          event.recipients.includes(userId) ||
+          (event.type === 'report' && role === Role.Admin),
+      ),
+      map((event) => ({ type: event.type, data: event.data })),
+    );
+    const heartbeat = interval(HEARTBEAT_MS).pipe(
+      map(() => ({ type: 'ping', data: {} })),
+    );
+    return merge(events, heartbeat).pipe(takeUntil(timer(MAX_STREAM_MS)));
+  }
+
+  async getForRecipient(userId: string) {
+    const { data, error } = await this.supabaseService
+      .getClient()
       .from('notifications')
       .select('*, report:reports(*)')
-      .eq('center_id', centerId)
+      .eq('center_id', userId)
       .order('createdAt', { ascending: false })
       .limit(20);
 
-    if (error) {
-      throw new InternalServerErrorException('Failed to fetch notifications');
-    }
-
+    if (error) throw dbException(error, 'Failed to fetch notifications');
     return data;
   }
 
-  async markAsRead(notificationId: string, centerId: string) {
-    const supabase = this.supabaseService.getClient();
-
-    // Verify ownership before updating
-    const { data: existing, error: fetchError } = await supabase
+  async getUnreadCount(userId: string) {
+    const { count, error } = await this.supabaseService
+      .getClient()
       .from('notifications')
-      .select('id')
-      .eq('id', notificationId)
-      .eq('center_id', centerId)
-      .single();
+      .select('id', { count: 'exact', head: true })
+      .eq('center_id', userId)
+      .eq('is_read', false);
 
-    if (fetchError || !existing) {
-      throw new NotFoundException('Notification not found');
-    }
+    if (error) throw dbException(error, 'Failed to count notifications');
+    return count ?? 0;
+  }
 
-    const { error } = await supabase
+  async markAsRead(notificationId: string, userId: string) {
+    const { data, error } = await this.supabaseService
+      .getClient()
       .from('notifications')
       .update({ isRead: true, is_read: true })
-      .eq('id', notificationId);
+      .eq('id', notificationId)
+      .eq('center_id', userId)
+      .select('id')
+      .maybeSingle();
+
+    if (error) throw dbException(error, 'Failed to mark notification as read');
+    if (!data) throw new NotFoundException('Notification not found');
+    return { message: 'Notification marked as read' };
+  }
+
+  async markAllAsRead(userId: string) {
+    const { error } = await this.supabaseService
+      .getClient()
+      .from('notifications')
+      .update({ isRead: true, is_read: true })
+      .eq('center_id', userId)
+      .eq('is_read', false);
+
+    if (error) throw dbException(error, 'Failed to mark notifications as read');
+    return { message: 'All notifications marked as read' };
+  }
+
+  private async getAdminIds(): Promise<string[]> {
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .from('users')
+      .select('id')
+      .eq('role', Role.Admin);
 
     if (error) {
-      throw new InternalServerErrorException('Failed to mark notification as read');
+      this.logger.error(`Failed to look up admins: ${error.message}`);
+      return [];
     }
-
-    return { message: 'Notification marked as read' };
+    return (data as { id: string }[]).map(({ id }) => id);
   }
 }
