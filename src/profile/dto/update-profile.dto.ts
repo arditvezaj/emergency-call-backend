@@ -1,4 +1,5 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import { UpdateAdministrationProfileDto } from '../../users/dto/update-administration-profile.dto';
 import {
   IsArray,
   IsDateString,
@@ -67,6 +68,10 @@ export class EditProfileDto {
 }
 
 export class ChangePasswordDto {
+  @ApiProperty({ example: 'oldsecret123' })
+  @IsString()
+  currentPassword!: string;
+
   @ApiPropertyOptional({ example: 'secret123', minLength: 6 })
   @IsString()
   @MinLength(6, { message: 'Password must be at least 6 characters long' })
@@ -97,3 +102,12 @@ export class EditAdminProfileDto {
   @IsString()
   photoUri?: string | null;
 }
+
+/**
+ * What a center may change about itself. Activation is an admin decision, and
+ * passwords go through PATCH /profile/password (checks the current one).
+ */
+export class EditCenterProfileDto extends OmitType(
+  UpdateAdministrationProfileDto,
+  ['isActive', 'password'] as const,
+) {}

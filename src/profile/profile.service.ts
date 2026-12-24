@@ -1,7 +1,7 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
-  InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
@@ -9,9 +9,10 @@ import { SupabaseService } from '../supabase/supabase.service';
 import {
   ChangePasswordDto,
   EditAdminProfileDto,
+  EditCenterProfileDto,
   EditProfileDto,
 } from './dto/update-profile.dto';
-import { UpdateAdministrationProfileDto } from '../users/dto/update-administration-profile.dto';
+import { dbException } from '../common/db-error';
 
 const PUBLIC_FIELDS = [
   'id',
@@ -50,22 +51,16 @@ export class ProfileService {
 
     const { data, error } = await supabase
       .from('users')
-      .select('*')
+      .select(PUBLIC_FIELDS)
       .eq('id', userId)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
-      throw new NotFoundException('Profile not found');
-    }
-
-    // Strip password before returning
-    const { password: _pw, ...profile } = data as Record<string, unknown>;
-    return profile;
+    if (error) throw dbException(error, 'Failed to fetch profile');
+    if (!data) throw new NotFoundException('Profile not found');
+    return data;
   }
 
   async updateProfile(userId: string, dto: EditProfileDto) {
-    const supabase = this.supabaseService.getClient();
-
     // Only include fields that have a meaningful value.
     // Empty strings are treated as "no change" to avoid overwriting real data.
     // null is only allowed for photoUri (to explicitly clear the photo).
@@ -86,82 +81,51 @@ export class ProfileService {
     // photoUri can be null to explicitly clear the stored photo
     if (dto.photoUri !== undefined) updates.photoUri = dto.photoUri;
 
-    const { data, error } = await supabase
-      .from('users')
-      .update(updates)
-      .eq('id', userId)
-      .select(PUBLIC_FIELDS)
-      .single();
-
-    if (error) {
-      throw new InternalServerErrorException(error.message);
-    }
-
-    return data;
+    return this.saveProfile(userId, updates);
   }
 
-  async updateAdministrationProfile(
+  updateAdministrationProfile(userId: string, dto: EditCenterProfileDto) {
+    return this.saveProfile(userId, { ...dto });
+  }
+
+  updateAdminProfile(userId: string, dto: EditAdminProfileDto) {
+    return this.saveProfile(userId, { ...dto });
+  }
+
+  async changePassword(
     userId: string,
-    dto: UpdateAdministrationProfileDto,
+    { currentPassword, newPassword }: ChangePasswordDto,
   ) {
     const supabase = this.supabaseService.getClient();
 
-    const updates: Partial<Record<string, unknown>> = { ...dto };
-
-    if (dto.password) {
-      updates.password = await bcrypt.hash(dto.password, 10);
-    }
-
-    const { data, error } = await supabase
+    const { data, error: fetchError } = await supabase
       .from('users')
-      .update(updates)
+      .select('password')
       .eq('id', userId)
-      .select(PUBLIC_FIELDS)
-      .single();
+      .maybeSingle();
 
-    if (error) {
-      throw new InternalServerErrorException(error.message);
+    if (fetchError) throw dbException(fetchError, 'Failed to update password');
+    if (!data) throw new NotFoundException('Profile not found');
+
+    const { password } = data as { password: string };
+    if (!(await bcrypt.compare(currentPassword, password))) {
+      throw new BadRequestException('Current password is incorrect');
     }
-
-    return data;
-  }
-
-  async updateAdminProfile(userId: string, dto: EditAdminProfileDto) {
-    const supabase = this.supabaseService.getClient();
-
-    const updates: Partial<Record<string, unknown>> = { ...dto };
-
-    const { data, error } = await supabase
-      .from('users')
-      .update(updates)
-      .eq('id', userId)
-      .eq('role', 'admin')
-      .select(PUBLIC_FIELDS)
-      .single();
-
-    if (error?.code === '23505') {
-      throw new ConflictException('Email already in use');
-    }
-
-    if (error) {
-      throw new InternalServerErrorException(error.message);
-    }
-
-    return data;
-  }
-
-  async changePassword(userId: string, { newPassword }: ChangePasswordDto) {
-    const supabase = this.supabaseService.getClient();
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
 
     const { error } = await supabase
       .from('users')
-      .update({ password: hashedPassword })
+      .update({ password: await bcrypt.hash(newPassword, 10) })
       .eq('id', userId);
 
-    if (error) {
-      throw new InternalServerErrorException(error.message);
-    }
+    if (error) throw dbException(error, 'Failed to update password');
+
+    // Other devices must sign in again once their access token expires
+    const { error: revokeError } = await supabase
+      .from('refresh_tokens')
+      .delete()
+      .eq('user_id', userId);
+
+    if (revokeError) throw dbException(revokeError, 'Failed to end sessions');
 
     return { message: 'Password updated successfully' };
   }
@@ -178,7 +142,7 @@ export class ProfileService {
       .maybeSingle();
 
     if (error) {
-      throw new InternalServerErrorException('Failed to delete account');
+      throw dbException(error, 'Failed to delete account');
     }
 
     if (!data) {
@@ -186,5 +150,27 @@ export class ProfileService {
     }
 
     return { success: true, message: 'Account deleted successfully' };
+  }
+
+  private async saveProfile(userId: string, updates: Record<string, unknown>) {
+    // Postgres rejects an empty UPDATE; nothing changed, so return as is
+    if (Object.values(updates).every((value) => value === undefined)) {
+      return this.getProfile(userId);
+    }
+
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .from('users')
+      .update(updates)
+      .eq('id', userId)
+      .select(PUBLIC_FIELDS)
+      .maybeSingle();
+
+    if (error?.code === '23505') {
+      throw new ConflictException('Email already in use');
+    }
+    if (error) throw dbException(error, 'Failed to update profile');
+    if (!data) throw new NotFoundException('Profile not found');
+    return data;
   }
 }

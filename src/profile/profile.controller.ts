@@ -17,9 +17,9 @@ import { ProfileService } from './profile.service';
 import {
   ChangePasswordDto,
   EditAdminProfileDto,
+  EditCenterProfileDto,
   EditProfileDto,
 } from './dto/update-profile.dto';
-import { UpdateAdministrationProfileDto } from '../users/dto/update-administration-profile.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
@@ -78,7 +78,7 @@ export class ProfileController {
   })
   updateAdministrationProfile(
     @Request() req: { user: Omit<User, 'password'> },
-    @Body() dto: UpdateAdministrationProfileDto,
+    @Body() dto: EditCenterProfileDto,
   ) {
     return this.profileService.updateAdministrationProfile(req.user.id, dto);
   }
@@ -86,6 +86,7 @@ export class ProfileController {
   @Patch('password')
   @ApiOperation({ summary: 'Change current user password' })
   @ApiResponse({ status: 200, description: 'Password updated successfully' })
+  @ApiResponse({ status: 400, description: 'Current password is incorrect' })
   changePassword(
     @Request() req: { user: Omit<User, 'password'> },
     @Body() dto: ChangePasswordDto,
