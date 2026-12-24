@@ -1,98 +1,120 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Emergency Call Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+The API for the Emergency Call project, built with NestJS 11, TypeScript and Supabase. It receives reports from the [Emergency Call mobile app](https://github.com/arditvezaj/emergency-call-app), assigns each one to the nearest matching emergency center, and creates the notifications shown in the [Emergency Call dashboard](https://github.com/arditvezaj/emergency-call-dashboard).
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Features
 
-## Description
+- **Emergency reports:** users send a type, GPS position, address and details. Centers and admins can filter reports and move them through Active, In Progress and Resolved
+- **Nearest center:** each new report goes to the closest active center of the right type (police, fire or ambulance), based on straight-line distance
+- **Notifications:** a new report creates a notification for its center, which the dashboard can receive through Supabase Realtime
+- **Authentication:** email and password login with bcrypt hashing, JWT access tokens (7 days) and rotating refresh tokens (30 days)
+- **Roles:** `user`, `center` and `admin`. Users log in through the mobile app; centers and admins log in through the dashboard
+- **Profiles and contacts:** medical details and emergency contacts for users, center details for centers
+- **Admin tools:** platform statistics, plus managing users, centers and reports
+- **API docs:** Swagger UI at `/docs`
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+## Tech stack
 
-## Project setup
+| Area | Choice |
+| --- | --- |
+| Framework | NestJS 11 (Express) |
+| Language | TypeScript |
+| Database | Supabase (Postgres) |
+| Authentication | Passport JWT, bcrypt |
+| Validation | `class-validator`, `class-transformer` |
+| API docs | Swagger (`@nestjs/swagger`) |
+| Tests | Jest, Supertest |
 
-```bash
-$ npm install
+## Endpoints
+
+All routes start with `/api`. Protected routes need an `Authorization: Bearer <access_token>` header.
+
+| Method | Route | Access |
+| --- | --- | --- |
+| `POST` | `/auth/register`, `/auth/login`, `/auth/refresh` | Public |
+| `POST` | `/auth/logout` | Signed in |
+| `GET` | `/auth/me` | Signed in |
+| `POST` | `/reports` | Signed in |
+| `GET` | `/reports/my` | Signed in |
+| `GET` | `/reports` | Center (own reports), admin (all) |
+| `PATCH` | `/reports/:id` | Center, admin |
+| `DELETE` | `/reports/:id` | Admin |
+| `GET` | `/profile` | Signed in |
+| `PATCH` | `/profile` | User |
+| `PATCH` | `/profile/center` | Center, admin |
+| `PATCH` | `/profile/admin` | Admin |
+| `PATCH` | `/profile/password` | Signed in |
+| `DELETE` | `/profile` | User, center |
+| `GET`, `POST` | `/contacts` | Signed in |
+| `DELETE` | `/contacts/:id` | Signed in |
+| `GET` | `/notifications` | Center, admin |
+| `PATCH` | `/notifications/:id/read` | Center, admin |
+| `POST` | `/users/center` | Admin |
+| `GET` | `/admin/stats`, `/admin/users`, `/admin/centers`, `/admin/reports` | Admin |
+| `PATCH` | `/admin/users/:id`, `/admin/centers/:id` | Admin |
+| `PATCH` | `/admin/centers/:id/activate`, `/admin/centers/:id/deactivate` | Admin |
+| `DELETE` | `/admin/users/:id`, `/admin/centers/:id`, `/admin/reports/:id` | Admin |
+
+## Project structure
+
+```
+src/
+  main.ts            # Startup, validation and Swagger
+  auth/              # Login, tokens, JWT and role guards
+  users/             # User accounts and center creation
+  profile/           # Profile, password and account deletion
+  reports/           # Emergency reports and nearest-center lookup
+  notifications/     # Center notifications
+  contacts/          # Emergency contacts
+  admin/             # Admin routes
+  supabase/          # Supabase client
+  common/enums/      # Roles and center types
+supabase/
+  schema.sql         # Database tables and indexes
 ```
 
-## Compile and run the project
+## Getting started
 
-```bash
-# development
-$ npm run start
+Requirements: Node.js 20 or newer, and a Supabase project.
 
-# watch mode
-$ npm run start:dev
+1. **Set up the database.** Run `supabase/schema.sql` in the Supabase SQL editor. For live notifications, also add the `notifications` table to the `supabase_realtime` publication.
 
-# production mode
-$ npm run start:prod
-```
+2. **Add environment variables.** Create `.env` in the project root:
 
-## Run tests
+   ```env
+   PORT=4321
+   SUPABASE_URL=https://<project-ref>.supabase.co
+   SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
+   JWT_SECRET=<long-random-string>
+   # Optional: receives the notification when no matching center is found
+   DEFAULT_CENTER_ID=<center-user-id>
+   ```
 
-```bash
-# unit tests
-$ npm run test
+   The service role key has full access to the database, so keep it on the server and out of git.
 
-# e2e tests
-$ npm run test:e2e
+3. **Install and run:**
 
-# test coverage
-$ npm run test:cov
-```
+   ```bash
+   npm install
+   npm run start:dev    # http://localhost:4321/docs
+   ```
 
-## Deployment
+Without `PORT`, the server uses port 3000.
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+| Script | What it does |
+| --- | --- |
+| `npm run start:dev` | Starts the server and reloads on changes |
+| `npm run build` | Compiles to `dist/` |
+| `npm run start:prod` | Runs the compiled build |
+| `npm test` | Runs the unit tests |
+| `npm run lint` | Runs ESLint and fixes what it can |
+| `npm run format` | Formats the code with Prettier |
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+## Related repositories
 
-```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
-```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
+- [`emergency-call-app`](https://github.com/arditvezaj/emergency-call-app): Expo mobile app for reporting emergencies
+- [`emergency-call-dashboard`](https://github.com/arditvezaj/emergency-call-dashboard): Next.js dashboard for emergency centers
 
 ## License
 
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+[MIT](LICENSE)
