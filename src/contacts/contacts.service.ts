@@ -1,9 +1,6 @@
-import {
-  Injectable,
-  InternalServerErrorException,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { SupabaseService } from '../supabase/supabase.service';
+import { dbException } from '../common/db-error';
 import { CreateContactDto } from './dto/create-contact.dto';
 
 @Injectable()
@@ -20,7 +17,7 @@ export class ContactsService {
       .order('createdAt', { ascending: false });
 
     if (error) {
-      throw new InternalServerErrorException('Failed to fetch contacts');
+      throw dbException(error, 'Failed to fetch contacts');
     }
 
     return data;
@@ -42,7 +39,7 @@ export class ContactsService {
       .single();
 
     if (error) {
-      throw new InternalServerErrorException('Failed to create contact');
+      throw dbException(error, 'Failed to create contact');
     }
 
     return data;
@@ -51,25 +48,16 @@ export class ContactsService {
   async deleteContact(userId: string, contactId: string) {
     const supabase = this.supabaseService.getClient();
 
-    const { data: existing, error: fetchError } = await supabase
-      .from('contacts')
-      .select('id')
-      .eq('id', contactId)
-      .eq('userId', userId)
-      .single();
-
-    if (fetchError || !existing) {
-      throw new NotFoundException('Contact not found');
-    }
-
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('contacts')
       .delete()
-      .eq('id', contactId);
+      .eq('id', contactId)
+      .eq('userId', userId)
+      .select('id')
+      .maybeSingle();
 
-    if (error) {
-      throw new InternalServerErrorException('Failed to delete contact');
-    }
+    if (error) throw dbException(error, 'Failed to delete contact');
+    if (!data) throw new NotFoundException('Contact not found');
 
     return { message: 'Contact deleted successfully' };
   }
