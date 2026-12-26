@@ -146,13 +146,14 @@ export class UsersService {
     const { data, error } = await client
       .from('users')
       .select(`password, ${PUBLIC_FIELDS}`)
-      .eq('email', email)
-      .maybeSingle();
+      // Accounts from before emails were normalized may contain capitals
+      .in('email', [...new Set([email, email.trim().toLowerCase()])]);
 
     // Do not report a database outage as "Invalid credentials"
     if (error) throw dbException(error, 'Failed to look up account');
 
-    return data as unknown as User | null;
+    const users = data as unknown as User[];
+    return users.find((user) => user.email === email) ?? users[0] ?? null;
   }
 
   async findById(id: string): Promise<Omit<User, 'password'>> {

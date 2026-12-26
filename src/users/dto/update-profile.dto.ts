@@ -8,6 +8,7 @@ import {
   IsString,
   MinLength,
 } from 'class-validator';
+import { NormalizeEmail } from '../../common/normalize-email';
 
 export class UpdateProfileDto {
   @ApiPropertyOptional({ example: 'John Doe' })
@@ -17,6 +18,7 @@ export class UpdateProfileDto {
 
   @ApiPropertyOptional({ example: 'john@example.com' })
   @IsOptional()
+  @NormalizeEmail()
   @IsEmail()
   email?: string;
 

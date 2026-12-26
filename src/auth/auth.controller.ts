@@ -20,6 +20,9 @@ import { CreateUserDto } from '../users/dto/create-user.dto';
 import { Throttle } from '@nestjs/throttler';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import { AuthThrottlerGuard } from './guards/auth-throttler.guard';
+import { User } from '../users/users.service';
+
+type AuthRequest = { user: Omit<User, 'password'> };
 
 @ApiTags('Auth')
 @Controller('auth')
@@ -69,7 +72,7 @@ export class AuthController {
   @ApiBearerAuth('access-token')
   @ApiOperation({ summary: 'Logout and invalidate all refresh tokens' })
   @ApiResponse({ status: 200, description: 'Logged out successfully' })
-  logout(@Request() req) {
+  logout(@Request() req: AuthRequest) {
     return this.authService.logout(req.user.id);
   }
 
@@ -79,7 +82,7 @@ export class AuthController {
   @ApiOperation({ summary: 'Get current authenticated user profile' })
   @ApiResponse({ status: 200, description: 'Returns user profile' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  getProfile(@Request() req) {
+  getProfile(@Request() req: AuthRequest) {
     return req.user;
   }
 }

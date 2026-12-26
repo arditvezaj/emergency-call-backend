@@ -9,6 +9,7 @@ import {
   IsString,
   MinLength,
 } from 'class-validator';
+import { NormalizeEmail } from '../../common/normalize-email';
 
 export class EditProfileDto {
   @ApiPropertyOptional({ example: 'John Doe' })
@@ -81,6 +82,7 @@ export class ChangePasswordDto {
 export class EditAdminProfileDto {
   @ApiPropertyOptional({ example: 'admin@example.com' })
   @IsOptional()
+  @NormalizeEmail()
   @IsEmail()
   email?: string;
 

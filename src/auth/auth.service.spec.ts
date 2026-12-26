@@ -15,7 +15,14 @@ function fakeSupabase(result: unknown) {
   const query: Record<string, unknown> = {
     then: (resolve: (value: unknown) => unknown) => resolve(result),
   };
-  for (const method of ['select', 'insert', 'delete', 'eq', 'maybeSingle']) {
+  for (const method of [
+    'select',
+    'insert',
+    'delete',
+    'eq',
+    'in',
+    'maybeSingle',
+  ]) {
     query[method] = () => query;
   }
   return {
@@ -41,12 +48,14 @@ const credentials = {
 describe('AuthService', () => {
   it('never returns the password hash on login', async () => {
     const service = createService({
-      data: {
-        id: 'user-1',
-        email: credentials.email,
-        role: Role.User,
-        password: await bcrypt.hash(credentials.password, 4),
-      },
+      data: [
+        {
+          id: 'user-1',
+          email: credentials.email,
+          role: Role.User,
+          password: await bcrypt.hash(credentials.password, 4),
+        },
+      ],
       error: null,
     });
 
@@ -58,8 +67,22 @@ describe('AuthService', () => {
 
   it('rejects unknown accounts with 401', async () => {
     await expect(
-      createService({ data: null, error: null }).login(credentials),
+      createService({ data: [], error: null }).login(credentials),
     ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('ignores capitals in the email, but prefers an exact match', async () => {
+    const password = await bcrypt.hash(credentials.password, 4);
+    const lower = { id: 'lower', email: 'ana@example.com', password };
+    const mixed = { id: 'mixed', email: 'Ana@Example.com', password };
+    const login = (data: object[]) =>
+      createService({
+        data: data.map((user) => ({ ...user, role: Role.User })),
+        error: null,
+      }).login({ ...credentials, email: 'Ana@Example.com' });
+
+    expect((await login([lower])).user.id).toBe('lower');
+    expect((await login([lower, mixed])).user.id).toBe('mixed');
   });
 
   it('reports a database outage as 503, not as invalid credentials', async () => {

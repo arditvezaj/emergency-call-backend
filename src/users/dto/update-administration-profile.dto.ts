@@ -8,11 +8,13 @@ import {
   IsString,
   MinLength,
 } from 'class-validator';
+import { NormalizeEmail } from '../../common/normalize-email';
 import { CenterType } from '../../common/enums/center-type.enum';
 
 export class UpdateAdministrationProfileDto {
   @ApiPropertyOptional({ example: 'admin@cityfire.com' })
   @IsOptional()
+  @NormalizeEmail()
   @IsEmail()
   email?: string;
 

@@ -39,7 +39,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const role = user.role as Role;
+    const role = user.role;
 
     if (loginDto.platform === Platform.Mobile && !MOBILE_ROLES.includes(role)) {
       throw new UnauthorizedException(
@@ -57,8 +57,9 @@ export class AuthService {
     }
 
     // Never let the password hash leave the server
-    const { password: _password, ...publicUser } = user;
-    return this.generateTokens(publicUser);
+    const publicUser: Partial<User> = { ...user };
+    delete publicUser.password;
+    return this.generateTokens(publicUser as Omit<User, 'password'>);
   }
 
   async refresh(dto: RefreshTokenDto) {
