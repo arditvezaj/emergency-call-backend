@@ -10,6 +10,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Query,
+  Request,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -24,6 +25,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import { Role } from '../common/enums/role.enum';
+import { User } from '../users/users.service';
 import { UpdateProfileDto } from '../users/dto/update-profile.dto';
 import { UpdateAdministrationProfileDto } from '../users/dto/update-administration-profile.dto';
 
@@ -113,10 +115,16 @@ export class AdminController {
   }
 
   @Delete('centers/:id')
-  @ApiOperation({ summary: 'Delete a center by ID' })
+  @ApiOperation({
+    summary: 'Delete a center by ID',
+    description: 'Its open reports move to other centers or alert the admins.',
+  })
   @ApiResponse({ status: 200, description: 'Center deleted' })
-  deleteCenter(@Param('id', ParseUUIDPipe) id: string) {
-    return this.adminService.deleteCenter(id);
+  deleteCenter(
+    @Request() req: { user: Omit<User, 'password'> },
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    return this.adminService.deleteCenter(id, req.user.id);
   }
 
   @Get('reports')

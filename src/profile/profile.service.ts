@@ -13,6 +13,8 @@ import {
   EditProfileDto,
 } from './dto/update-profile.dto';
 import { dbException } from '../common/db-error';
+import { ReportsService } from '../reports/reports.service';
+import { Role } from '../common/enums/role.enum';
 
 const PUBLIC_FIELDS = [
   'id',
@@ -44,7 +46,10 @@ const PUBLIC_FIELDS = [
 
 @Injectable()
 export class ProfileService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly reportsService: ReportsService,
+  ) {}
 
   async getProfile(userId: string) {
     const supabase = this.supabaseService.getClient();
@@ -63,7 +68,7 @@ export class ProfileService {
   async updateProfile(userId: string, dto: EditProfileDto) {
     // Only include fields that have a meaningful value.
     // Empty strings are treated as "no change" to avoid overwriting real data.
-    // null is only allowed for photoUri (to explicitly clear the photo).
+    // Only the photo (null) and medications (empty) can be cleared.
     const hasValue = (v: unknown) => v !== undefined && v !== null && v !== '';
 
     const updates: Record<string, unknown> = {};
@@ -76,7 +81,9 @@ export class ProfileService {
       updates.height = dto.height;
     if (hasValue(dto.bloodType)) updates.bloodType = dto.bloodType;
     if (dto.allergies !== undefined) updates.allergies = dto.allergies;
-    if (hasValue(dto.medications)) updates.medications = dto.medications;
+    // Responders rely on this, so a medication that was stopped must go away
+    if (dto.medications !== undefined)
+      updates.medications = dto.medications?.trim() || null;
     if (dto.conditions !== undefined) updates.conditions = dto.conditions;
     // photoUri can be null to explicitly clear the stored photo
     if (dto.photoUri !== undefined) updates.photoUri = dto.photoUri;
@@ -130,7 +137,15 @@ export class ProfileService {
     return { message: 'Password updated successfully' };
   }
 
-  async deleteAccount(userId: string) {
+  async deleteAccount(userId: string, role: Role) {
+    return role === Role.Center
+      ? this.reportsService.withReportsMoved(userId, null, () =>
+          this.removeAccount(userId),
+        )
+      : this.removeAccount(userId);
+  }
+
+  private async removeAccount(userId: string) {
     const supabase = this.supabaseService.getClient();
 
     const { data, error } = await supabase

@@ -9,6 +9,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { Role } from '../common/enums/role.enum';
 import { dbException } from '../common/db-error';
 import { paginate } from '../common/pagination';
+import { ReportsService } from '../reports/reports.service';
 import { ReportStatus } from '../reports/dto/create-report.dto';
 import { UpdateProfileDto } from '../users/dto/update-profile.dto';
 import { UpdateAdministrationProfileDto } from '../users/dto/update-administration-profile.dto';
@@ -43,7 +44,10 @@ const PUBLIC_USER_FIELDS = [
 
 @Injectable()
 export class AdminService {
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly reportsService: ReportsService,
+  ) {}
 
   async getStats() {
     const supabase = this.supabaseService.getClient();
@@ -109,7 +113,7 @@ export class AdminService {
     const { data, error, count } = await supabase
       .from('users')
       .select(
-        'id, email, role, "centerName", "centerType", "locationAddress", latitude, longitude, "isActive", "createdAt", "phoneNumber", "photoUri", "logoUri"',
+        'id, email, role, "centerName", "centerType", "locationAddress", latitude, longitude, "isActive", "createdAt", "phoneNumber", "emergencyPhoneNumber", "photoUri", "logoUri"',
         { count: 'exact' },
       )
       .eq('role', 'center')
@@ -153,8 +157,10 @@ export class AdminService {
     return this.deleteByRole(userId, Role.User, 'User');
   }
 
-  deleteCenter(centerId: string) {
-    return this.deleteByRole(centerId, Role.Center, 'Center');
+  deleteCenter(centerId: string, adminId: string) {
+    return this.reportsService.withReportsMoved(centerId, adminId, () =>
+      this.deleteByRole(centerId, Role.Center, 'Center'),
+    );
   }
 
   async getAllReports(filters: {

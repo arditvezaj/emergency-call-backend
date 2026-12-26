@@ -104,6 +104,6 @@ export class ProfileController {
     description: 'Forbidden — user or center role required',
   })
   deleteAccount(@Request() req: { user: Omit<User, 'password'> }) {
-    return this.profileService.deleteAccount(req.user.id);
+    return this.profileService.deleteAccount(req.user.id, req.user.role);
   }
 }
