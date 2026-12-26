@@ -1,0 +1,23 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    runtime: node
+    name: emergency-call-backend
+    region: frankfurt
+    # Free services sleep after 15 minutes without requests and then need about
+    # a minute to start. Use a paid plan before real emergencies depend on this.
+    plan: free
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /api
+    envVars:
+      - key: NODE_VERSION
+        value: '24'
+      # Render asks for these two when the Blueprint is created
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
