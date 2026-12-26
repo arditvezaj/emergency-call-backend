@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  ParseUUIDPipe,
   Post,
   Request,
   UseGuards,
@@ -56,7 +57,7 @@ export class ContactsController {
   @ApiResponse({ status: 404, description: 'Contact not found' })
   async deleteContact(
     @Request() req: { user: Omit<User, 'password'> },
-    @Param('id') contactId: string,
+    @Param('id', ParseUUIDPipe) contactId: string,
   ) {
     return this.contactsService.deleteContact(req.user.id, contactId);
   }

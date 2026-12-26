@@ -1,4 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { SupabaseService } from '../supabase/supabase.service';
+import { ReportsService } from '../reports/reports.service';
 import { ProfileService } from './profile.service';
 
 describe('ProfileService', () => {
@@ -6,7 +8,11 @@ describe('ProfileService', () => {
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [ProfileService],
+      providers: [
+        ProfileService,
+        { provide: SupabaseService, useValue: {} },
+        { provide: ReportsService, useValue: {} },
+      ],
     }).compile();
 
     service = module.get<ProfileService>(ProfileService);

@@ -1,13 +1,14 @@
 # Emergency Call Backend
 
-The API for the Emergency Call project, built with NestJS 11, TypeScript and Supabase. It receives reports from the [Emergency Call mobile app](https://github.com/arditvezaj/emergency-call-app), assigns each one to the nearest matching emergency center, and creates the notifications shown in the [Emergency Call dashboard](https://github.com/arditvezaj/emergency-call-dashboard).
+The API for the Emergency Call project, built with NestJS 11, TypeScript and Supabase. It receives reports from the [Emergency Call mobile app](https://github.com/arditvezaj/emergency-call-app), assigns each one to the nearest matching emergency center, and alerts the center live in the [Emergency Call dashboard](https://github.com/arditvezaj/emergency-call-dashboard).
 
 ## Features
 
-- **Emergency reports:** users send a type, GPS position, address and details. Centers and admins can filter reports and move them through Active, In Progress and Resolved
-- **Nearest center:** each new report goes to the closest active center of the right type (police, fire or ambulance), based on straight-line distance
-- **Notifications:** a new report creates a notification for its center, which the dashboard can receive through Supabase Realtime
-- **Authentication:** email and password login with bcrypt hashing, JWT access tokens (7 days) and rotating refresh tokens (30 days)
+- **Emergency reports:** users send a type, GPS position, address and details. Centers and admins can filter reports and move them through Active, In Progress and Resolved. Users can share their live location and cancel a report nobody has started on
+- **Nearest center:** each new report goes to the closest active center that can handle it, based on straight-line distance. Admins are alerted when there is none, and when a center is deleted its open reports move to another one
+- **Live alerts:** centers and admins receive new reports and changes over one Server-Sent Events connection
+- **Push notifications:** the reporter hears about a new status or message on the phone. The text leaves out the emergency type and the message, because others can read the lock screen
+- **Authentication:** email and password login with bcrypt hashing, JWT access tokens (7 days) and rotating refresh tokens (30 days). Login and registration are rate limited
 - **Roles:** `user`, `center` and `admin`. Users log in through the mobile app; centers and admins log in through the dashboard
 - **Profiles and contacts:** medical details and emergency contacts for users, center details for centers
 - **Admin tools:** platform statistics, plus managing users, centers and reports
@@ -22,6 +23,7 @@ The API for the Emergency Call project, built with NestJS 11, TypeScript and Sup
 | Database | Supabase (Postgres) |
 | Authentication | Passport JWT, bcrypt |
 | Validation | `class-validator`, `class-transformer` |
+| Push notifications | Expo Push Service |
 | API docs | Swagger (`@nestjs/swagger`) |
 | Tests | Jest, Supertest |
 
@@ -37,7 +39,11 @@ All routes start with `/api`. Protected routes need an `Authorization: Bearer <a
 | `POST` | `/reports` | Signed in |
 | `GET` | `/reports/my` | Signed in |
 | `GET` | `/reports` | Center (own reports), admin (all) |
+| `GET` | `/reports/stats` | Center (own reports), admin (all) |
+| `GET` | `/reports/:id` | Reporter, assigned center, admin |
 | `PATCH` | `/reports/:id` | Center, admin |
+| `PATCH` | `/reports/:id/assign` | Admin |
+| `PATCH` | `/reports/:id/location`, `/reports/:id/cancel` | User |
 | `DELETE` | `/reports/:id` | Admin |
 | `GET` | `/profile` | Signed in |
 | `PATCH` | `/profile` | User |
@@ -47,8 +53,9 @@ All routes start with `/api`. Protected routes need an `Authorization: Bearer <a
 | `DELETE` | `/profile` | User, center |
 | `GET`, `POST` | `/contacts` | Signed in |
 | `DELETE` | `/contacts/:id` | Signed in |
-| `GET` | `/notifications` | Center, admin |
-| `PATCH` | `/notifications/:id/read` | Center, admin |
+| `GET` | `/notifications`, `/notifications/unread-count`, `/notifications/stream` | Signed in |
+| `PATCH` | `/notifications/:id/read`, `/notifications/read-all` | Signed in |
+| `POST`, `DELETE` | `/notifications/push-token` | Signed in |
 | `POST` | `/users/center` | Admin |
 | `GET` | `/admin/stats`, `/admin/users`, `/admin/centers`, `/admin/reports` | Admin |
 | `PATCH` | `/admin/users/:id`, `/admin/centers/:id` | Admin |
@@ -63,34 +70,29 @@ src/
   auth/              # Login, tokens, JWT and role guards
   users/             # User accounts and center creation
   profile/           # Profile, password and account deletion
-  reports/           # Emergency reports and nearest-center lookup
-  notifications/     # Center notifications
+  reports/           # Emergency reports and dispatch to a center
+  notifications/     # Notifications and the live event stream
+  push/              # Push notifications through Expo
   contacts/          # Emergency contacts
   admin/             # Admin routes
   supabase/          # Supabase client
-  common/enums/      # Roles and center types
+  common/            # Roles, center types and shared helpers
 supabase/
-  schema.sql         # Database tables and indexes
+  schema.sql         # Database for a new project
+  migrations/        # Changes for an existing database
+docs/prompts/        # Prompts for the matching app and dashboard work
 ```
 
 ## Getting started
 
 Requirements: Node.js 20 or newer, and a Supabase project.
 
-1. **Set up the database.** Run `supabase/schema.sql` in the Supabase SQL editor. For live notifications, also add the `notifications` table to the `supabase_realtime` publication.
+1. **Set up the database** in the Supabase SQL editor.
+   - New project: run `supabase/schema.sql`.
+   - Existing project: run `supabase/migrations/002_dispatch_features.sql`, then `004_push_tokens.sql`.
+   - Once the dashboard uses this API instead of reading tables directly: run `supabase/migrations/003_lock_down.sql`. Until then the public key can read and change all data.
 
-2. **Add environment variables.** Create `.env` in the project root:
-
-   ```env
-   PORT=4321
-   SUPABASE_URL=https://<project-ref>.supabase.co
-   SUPABASE_SERVICE_ROLE_KEY=<service-role-key>
-   JWT_SECRET=<long-random-string>
-   # Optional: receives the notification when no matching center is found
-   DEFAULT_CENTER_ID=<center-user-id>
-   ```
-
-   The service role key has full access to the database, so keep it on the server and out of git.
+2. **Add environment variables.** Copy `.env.example` to `.env` and fill it in; the file explains each value. `SUPABASE_SERVICE_ROLE_KEY` must be a secret key, never a publishable one. It has full access to the database, so keep it on the server and out of git.
 
 3. **Install and run:**
 
@@ -107,6 +109,7 @@ Without `PORT`, the server uses port 3000.
 | `npm run build` | Compiles to `dist/` |
 | `npm run start:prod` | Runs the compiled build |
 | `npm test` | Runs the unit tests |
+| `npm run test:e2e` | Runs the end-to-end test |
 | `npm run lint` | Runs ESLint and fixes what it can |
 | `npm run format` | Formats the code with Prettier |
 
