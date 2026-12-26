@@ -152,6 +152,21 @@ create table if not exists public.contacts (
 
 
 -- ============================================================
+-- 5b. PUSH TOKENS TABLE
+--     Phones that receive push notifications about their owner's reports.
+-- ============================================================
+create table if not exists public.push_tokens (
+  token       text        primary key,   -- Expo push token of one phone
+  "userId"    uuid        not null references public.users(id) on delete cascade,
+  language    text        not null default 'sq' check (language in ('sq', 'en', 'sr')),
+  "updatedAt" timestamptz not null default now()
+);
+
+create index if not exists idx_push_tokens_user_id
+  on public.push_tokens ("userId");
+
+
+-- ============================================================
 -- 5. INDEXES
 -- ============================================================
 create index if not exists idx_users_email

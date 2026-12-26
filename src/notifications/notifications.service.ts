@@ -18,6 +18,17 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { dbException } from '../common/db-error';
 import { Role } from '../common/enums/role.enum';
 import { Report } from '../reports/interfaces/report.interface';
+import { PushService } from '../push/push.service';
+import { PushEvent } from '../push/push-messages';
+
+const REPORTER_FIELDS = 'id, "fullName", email, "phoneNumber"';
+
+interface Reporter {
+  id: string;
+  fullName: string | null;
+  email: string | null;
+  phoneNumber: string | null;
+}
 
 const HEARTBEAT_MS = 25_000;
 // Streams end after an hour so clients reconnect and are authenticated again
@@ -36,17 +47,22 @@ export class NotificationsService {
   // In-process only: running several API instances needs a shared bus
   private readonly live = new Subject<LiveEvent>();
 
-  constructor(private readonly supabaseService: SupabaseService) {}
+  constructor(
+    private readonly supabaseService: SupabaseService,
+    private readonly pushService: PushService,
+  ) {}
 
   /** Alerts the assigned center or, when nobody is assigned, every admin. */
   async createForReport(report: Report): Promise<void> {
-    const recipients = report.centerId
-      ? [report.centerId]
-      : await this.getAdminIds();
+    const [recipients, reporters] = await Promise.all([
+      report.centerId ? [report.centerId] : this.getAdminIds(),
+      this.getReporters([report.userId]),
+    ]);
 
     await this.notify(
       recipients,
-      report,
+      // The alert shows the phone number, so nobody has to open the report first
+      { ...report, reporter: reporters.get(report.userId ?? '') ?? null },
       report.centerId
         ? `New ${report.emergencyType} Report`
         : `UNASSIGNED ${report.emergencyType} Report`,
@@ -55,16 +71,23 @@ export class NotificationsService {
   }
 
   /** Tells the person who sent the report that something changed. */
-  async notifyReporter(report: Report, title: string, message: string) {
-    if (report.userId) {
-      await this.notify([report.userId], report, title, message);
-    }
+  async notifyReporter(
+    report: Report,
+    event: PushEvent,
+    title: string,
+    message: string,
+  ) {
+    if (!report.userId) return;
+    await Promise.all([
+      this.notify([report.userId], report, title, message),
+      this.pushService.sendReportUpdate(report.userId, report.id, event),
+    ]);
   }
 
   // Never throws: a failed notification must not fail the report itself.
   async notify(
     recipients: string[],
-    report: Report,
+    report: Report & { reporter?: Reporter | null },
     title: string,
     message: string,
   ): Promise<void> {
@@ -134,7 +157,7 @@ export class NotificationsService {
     return merge(events, heartbeat).pipe(takeUntil(timer(MAX_STREAM_MS)));
   }
 
-  async getForRecipient(userId: string) {
+  async getForRecipient(userId: string, role: Role) {
     const { data, error } = await this.supabaseService
       .getClient()
       .from('notifications')
@@ -144,7 +167,19 @@ export class NotificationsService {
       .limit(20);
 
     if (error) throw dbException(error, 'Failed to fetch notifications');
-    return data;
+    const rows = data as unknown as { report: Report | null }[];
+    if (role === Role.User) return rows;
+
+    const reporters = await this.getReporters(
+      rows.map(({ report }) => report?.userId ?? null),
+    );
+    return rows.map((row) => ({
+      ...row,
+      report: row.report && {
+        ...row.report,
+        reporter: reporters.get(row.report.userId ?? '') ?? null,
+      },
+    }));
   }
 
   async getUnreadCount(userId: string) {
@@ -184,6 +219,25 @@ export class NotificationsService {
 
     if (error) throw dbException(error, 'Failed to mark notifications as read');
     return { message: 'All notifications marked as read' };
+  }
+
+  /** Never throws: an alert without a phone number is better than none. */
+  private async getReporters(userIds: (string | null)[]) {
+    const ids = [...new Set(userIds.filter((id): id is string => !!id))];
+    if (ids.length === 0) return new Map<string, Reporter>();
+
+    const { data, error } = await this.supabaseService
+      .getClient()
+      .from('users')
+      .select(REPORTER_FIELDS)
+      .in('id', ids);
+    if (error) {
+      this.logger.error(`Failed to look up reporters: ${error.message}`);
+      return new Map<string, Reporter>();
+    }
+    return new Map(
+      (data as unknown as Reporter[]).map((user) => [user.id, user]),
+    );
   }
 
   private async getAdminIds(): Promise<string[]> {

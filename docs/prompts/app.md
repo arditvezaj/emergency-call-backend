@@ -19,7 +19,8 @@ Base path `/api`, header `Authorization: Bearer <token>`. Successful report, con
 | `GET /reports/:id` | Report + `center { centerName, phoneNumber, emergencyPhoneNumber }` (or null) + `timeline [{ type, fromStatus, toStatus, note, createdAt }]`; types: `created, assigned, status_changed, location_updated, cancelled` |
 | `PATCH /reports/:id/location` | `latitude, longitude, locationAccuracy?, locationAddress?`. 409 once the report is closed |
 | `PATCH /reports/:id/cancel` | Only while `Active`, otherwise 409 |
-| `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all` | Now available to app users. Sent when the status of their report changes. Read flag: `is_read`; count: `data.count` |
+| `GET /notifications`, `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all` | Now available to app users. Sent when the status of their report changes or the center writes a message. Read flag: `is_read`; count: `data.count` |
+| `POST /notifications/push-token` `{ token, language }`, `DELETE /notifications/push-token` `{ token }` | Registers or removes the Expo push token of this phone. `language` is `sq`, `en` or `sr`. A push has `data.reportId` |
 | `PATCH /profile/password` | Now needs `currentPassword` and `newPassword`. Ends other sessions |
 | `DELETE /profile` | Deletes the own account |
 

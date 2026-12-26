@@ -1,10 +1,13 @@
 import {
+  Body,
   Controller,
+  Delete,
   Get,
   MessageEvent,
   Param,
   ParseUUIDPipe,
   Patch,
+  Post,
   Request,
   Sse,
   UseGuards,
@@ -17,6 +20,8 @@ import {
 } from '@nestjs/swagger';
 import { Observable } from 'rxjs';
 import { NotificationsService } from './notifications.service';
+import { PushService } from '../push/push.service';
+import { PushTokenDto, RemovePushTokenDto } from './dto/push-token.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { User } from '../users/users.service';
 
@@ -27,7 +32,10 @@ type AuthRequest = { user: Omit<User, 'password'> };
 @UseGuards(JwtAuthGuard)
 @Controller('notifications')
 export class NotificationsController {
-  constructor(private readonly notificationsService: NotificationsService) {}
+  constructor(
+    private readonly notificationsService: NotificationsService,
+    private readonly pushService: PushService,
+  ) {}
 
   @Get()
   @ApiOperation({ summary: 'Get own notifications (centers, admins, users)' })
@@ -36,7 +44,10 @@ export class NotificationsController {
     description: 'Returns up to 20 latest notifications with linked report',
   })
   async getNotifications(@Request() req: AuthRequest) {
-    const data = await this.notificationsService.getForRecipient(req.user.id);
+    const data = await this.notificationsService.getForRecipient(
+      req.user.id,
+      req.user.role,
+    );
     return { success: true, data };
   }
 
@@ -55,6 +66,29 @@ export class NotificationsController {
   })
   stream(@Request() req: AuthRequest): Observable<MessageEvent> {
     return this.notificationsService.stream(req.user.id, req.user.role);
+  }
+
+  @Post('push-token')
+  @ApiOperation({
+    summary: 'Send push notifications to this phone',
+    description:
+      'Call after every login and when the language changes. A phone belongs to the account that registered it last.',
+  })
+  registerPushToken(@Request() req: AuthRequest, @Body() dto: PushTokenDto) {
+    return this.pushService.register(
+      req.user.id,
+      dto.token,
+      dto.language ?? 'sq',
+    );
+  }
+
+  @Delete('push-token')
+  @ApiOperation({ summary: 'Stop push notifications to this phone (logout)' })
+  removePushToken(
+    @Request() req: AuthRequest,
+    @Body() { token }: RemovePushTokenDto,
+  ) {
+    return this.pushService.unregister(req.user.id, token);
   }
 
   @Patch('read-all')

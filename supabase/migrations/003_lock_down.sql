@@ -31,4 +31,13 @@ revoke all on public.users, public.refresh_tokens, public.reports,
               public.report_events, public.contacts, public.notifications
   from anon, authenticated;
 
+-- Created by 004, which may not have been run yet
+do $$
+begin
+  if to_regclass('public.push_tokens') is not null then
+    alter table public.push_tokens enable row level security;
+    revoke all on public.push_tokens from anon, authenticated;
+  end if;
+end $$;
+
 commit;

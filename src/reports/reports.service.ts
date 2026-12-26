@@ -225,7 +225,7 @@ export class ReportsService {
     };
 
     const insert = (values: Record<string, unknown>) =>
-      this.db.from('reports').insert([values]).select().single();
+      this.db.from('reports').insert([values]).select().single<Report>();
 
     let { data, error } = await insert({ ...row, ...optional });
 
@@ -275,8 +275,16 @@ export class ReportsService {
       });
       void this.notificationsService.notifyReporter(
         report,
+        { status: report.status },
         `Your ${report.emergencyType} report is now ${report.status}`,
         dto.note || `Status changed to ${report.status}`,
+      );
+    } else if (report.note && report.note !== current.note) {
+      void this.notificationsService.notifyReporter(
+        report,
+        'message',
+        `New message about your ${report.emergencyType} report`,
+        report.note,
       );
     }
     return report;
@@ -322,33 +330,58 @@ export class ReportsService {
       throw new ConflictException('This report is already closed');
     }
 
-    // A report sent without a location could not be routed; do it now
-    const centerId =
-      current.centerId ??
-      (await this.resolveCenter(
-        dto.latitude,
-        dto.longitude,
-        current.emergencyType,
-      ));
-    const newlyAssigned = !current.centerId && !!centerId;
-
-    const report = await this.saveReport(current, {
-      latitude: dto.latitude,
-      longitude: dto.longitude,
-      ...(dto.locationAccuracy !== undefined
-        ? { locationAccuracy: dto.locationAccuracy }
-        : {}),
-      ...(dto.locationAddress ? { locationAddress: dto.locationAddress } : {}),
-      ...(newlyAssigned ? { centerId } : {}),
-    });
-
-    this.notificationsService.publishReport(report);
+    // Any open status will do: a center that starts on the report at this very
+    // moment must not end the location sharing (the app stops on 409)
+    const report = await this.saveReport(
+      current,
+      {
+        latitude: dto.latitude,
+        longitude: dto.longitude,
+        ...(dto.locationAccuracy !== undefined
+          ? { locationAccuracy: dto.locationAccuracy }
+          : {}),
+        ...(dto.locationAddress
+          ? { locationAddress: dto.locationAddress }
+          : {}),
+      },
+      OPEN_STATUSES,
+    );
     void this.logEvent(report, actor.id, 'location_updated');
-    if (newlyAssigned) {
-      void this.logEvent(report, actor.id, 'assigned');
-      void this.notificationsService.createForReport(report);
+
+    // A report sent without a location could not be routed; do it now
+    const assigned = report.centerId
+      ? null
+      : await this.dispatchUnassigned(report, actor.id);
+    if (!assigned) this.notificationsService.publishReport(report);
+    return assigned ?? report;
+  }
+
+  /**
+   * Runs `remove`, which deletes a center, and hands its open reports to other
+   * centers. Without this they would lose their center and nobody would know.
+   */
+  async withReportsMoved<T>(
+    centerId: string,
+    actorId: string | null,
+    remove: () => Promise<T>,
+  ): Promise<T> {
+    const { data, error } = await this.db
+      .from('reports')
+      .select('*')
+      .eq('centerId', centerId)
+      .in('status', OPEN_STATUSES);
+    if (error) throw dbException(error, 'Failed to delete center');
+
+    const result = await remove();
+
+    for (const report of data as Report[]) {
+      const orphan = { ...report, centerId: null };
+      if (await this.dispatchUnassigned(orphan, actorId)) continue;
+      // No center left for it: admins get an alert and must assign it
+      this.notificationsService.publishReport(orphan);
+      await this.notificationsService.createForReport(orphan);
     }
-    return report;
+    return result;
   }
 
   async assignReport(
@@ -401,30 +434,63 @@ export class ReportsService {
     if (actor.role === Role.Center) query = query.eq('centerId', actor.id);
     else if (actor.role !== Role.Admin) query = query.eq('userId', actor.id);
 
-    const { data, error } = await query.maybeSingle();
+    const { data, error } = await query.maybeSingle<Report>();
     if (error) throw dbException(error, 'Failed to fetch report');
     if (!data) throw new NotFoundException('Report not found');
-    return data as Report;
+    return data;
   }
 
-  /** Saves only if the status is still the one the decision was based on. */
+  /**
+   * Finds a center for an unassigned report and alerts it. Returns null when
+   * there is none, or when somebody else assigned the report first.
+   */
+  private async dispatchUnassigned(report: Report, actorId: string | null) {
+    const centerId = await this.resolveCenter(
+      report.latitude,
+      report.longitude,
+      report.emergencyType,
+    );
+    if (!centerId) return null;
+
+    const { data, error } = await this.db
+      .from('reports')
+      .update({ centerId, updatedAt: new Date().toISOString() })
+      .eq('id', report.id)
+      .is('centerId', null)
+      .in('status', OPEN_STATUSES)
+      .select()
+      .maybeSingle<Report>();
+    if (error) {
+      this.logger.error(`Dispatch of ${report.id} failed: ${error.message}`);
+      return null;
+    }
+    if (!data) return null;
+
+    this.notificationsService.publishReport(data);
+    void this.logEvent(data, actorId, 'assigned');
+    void this.notificationsService.createForReport(data);
+    return data;
+  }
+
+  /** Saves only if the status still allows what was decided. */
   private async saveReport(
     current: Report,
     changes: Record<string, unknown>,
+    allowedStatuses: string[] = [current.status],
   ): Promise<Report> {
     const { data, error } = await this.db
       .from('reports')
       .update({ ...changes, updatedAt: new Date().toISOString() })
       .eq('id', current.id)
-      .eq('status', current.status)
+      .in('status', allowedStatuses)
       .select()
-      .maybeSingle();
+      .maybeSingle<Report>();
 
     if (error) throw dbException(error, 'Failed to update report');
     if (!data) {
       throw new ConflictException('The report just changed. Please reload.');
     }
-    return data as Report;
+    return data;
   }
 
   /**
@@ -482,8 +548,9 @@ export class ReportsService {
       .select('id')
       .eq('id', defaultId)
       .eq('role', 'center')
+      .eq('isActive', true)
       .maybeSingle();
-    if (!data) this.logger.error('DEFAULT_CENTER_ID is not a center');
+    if (!data) this.logger.error('DEFAULT_CENTER_ID is not an active center');
     return data ? defaultId : null;
   }
 
@@ -544,7 +611,7 @@ export class ReportsService {
 
   private async logEvent(
     report: Report,
-    actorId: string,
+    actorId: string | null,
     type: ReportEventType,
     extra: { fromStatus?: string; toStatus?: string; note?: string } = {},
   ): Promise<void> {
