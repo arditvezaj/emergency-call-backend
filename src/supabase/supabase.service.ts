@@ -36,7 +36,7 @@ export class SupabaseService implements OnModuleInit {
         autoRefreshToken: false,
         persistSession: false,
       },
-    });
+    }) as SupabaseClient;
   }
 
   // Expose the client to be used by other services
